@@ -1,26 +1,29 @@
 """
 MCEQ 12576 - Projeto Final
-Tempo até o merge: PRs abertos por agentes de IA x PRs abertos por humanos.
+Consumo de energia de C, JavaScript, Python e Rust nos mesmos programas.
 
-Base: AIDev v3 (Li, Zhang e Hassan, 2025), Hugging Face hao-li/AIDev, tag v3, licença CC BY 4.0.
+Base: Energy-Languages (Pereira et al., 2017; 2021), repositório público
+https://github.com/greensoftwarelab/Energy-Languages, licença MIT,
+commit fixo 1356528 (27/02/2022).
 
 Uso (Colab ou local):
     pip install -r requirements.txt
     python analise.py
 
-Se já tiver os .parquet baixados, aponte a pasta:
-    AIDEV_DATA_DIR=dados/brutos python analise.py
-
-Gera:
-    dados/limpos/prs_merged.csv
+O script clona o repositório da base em dados/brutos/ (se ainda não existir)
+e gera:
+    dados/limpos/execucoes_validas.csv     uma linha por execução válida
+    dados/limpos/matriz_energia.csv        mediana por programa (bloco) x linguagem
     resultados/tabela_descritiva.csv
+    resultados/pares_wilcoxon_holm.csv     inclui IC 95% da razão de energia (t sobre o log da razão)
     resultados/resultados.json
-    figuras/fig1_tempo_merge.png  (e .pdf)
+    figuras/fig1_energia_por_programa.png  (e .pdf)
 """
 from __future__ import annotations
 
 import json
-import os
+import subprocess
+from itertools import combinations
 from pathlib import Path
 
 import matplotlib
@@ -30,15 +33,19 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-# Parâmetros do protocolo
-HF_REPO = "hao-li/AIDev"
-HF_REVISION = "v3"          # versão usada no MSR 2026
+# ---------------------------------------------------------------------------
+# Parâmetros fixados no protocolo (antes da análise)
+# ---------------------------------------------------------------------------
+REPO_URL = "https://github.com/greensoftwarelab/Energy-Languages.git"
+COMMIT = "1356528"
+LINGUAGENS = ["C", "Rust", "JavaScript", "Python"]          # ordem fixa (também das cores)
+ARQUIVOS = {"C": "C/C.csv", "Rust": "Rust/Rust.csv",
+            "JavaScript": "JavaScript/JavaScript.csv", "Python": "Python/Python.csv"}
+COLUNAS = ["programa", "pkg_j", "core_j", "gpu_j", "dram_j", "tempo_ms"]  # ver RAPL/main.c
 ALPHA = 0.05
-SEED = 2026
-N_BOOT = 2000
-LIMIAR_MERGE_INSTANTANEO_MIN = 1.0   # só na exploratória 2
 
 ROOT = Path(__file__).resolve().parent
+DIR_BRUTOS = ROOT / "dados" / "brutos" / "Energy-Languages"
 DIR_LIMPOS = ROOT / "dados" / "limpos"
 DIR_RES = ROOT / "resultados"
 DIR_FIG = ROOT / "figuras"
@@ -46,96 +53,65 @@ for d in (DIR_LIMPOS, DIR_RES, DIR_FIG):
     d.mkdir(parents=True, exist_ok=True)
 
 
-# 1. Carga dos dados brutos
-def caminho_tabela(nome: str) -> Path:
-    pasta = os.environ.get("AIDEV_DATA_DIR")
-    if pasta:
-        return Path(pasta) / f"{nome}.parquet"
-    from huggingface_hub import hf_hub_download
-    return Path(hf_hub_download(HF_REPO, f"{nome}.parquet",
-                                repo_type="dataset", revision=HF_REVISION))
-
-
-COLS = ["id", "repo_url", "created_at", "merged_at"]
+# ---------------------------------------------------------------------------
+# 1. Dados brutos
+# ---------------------------------------------------------------------------
+def baixar_base() -> None:
+    if not DIR_BRUTOS.exists():
+        DIR_BRUTOS.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "clone", "-q", REPO_URL, str(DIR_BRUTOS)], check=True)
+    subprocess.run(["git", "-C", str(DIR_BRUTOS), "checkout", "-q", COMMIT], check=True)
 
 
 def carregar() -> pd.DataFrame:
-    ag = pd.read_parquet(caminho_tabela("pull_request"))
-    hu = pd.read_parquet(caminho_tabela("human_pull_request"))
-    print("Colunas pull_request:      ", list(ag.columns))
-    print("Colunas human_pull_request:", list(hu.columns))
-    for nome, df in (("pull_request", ag), ("human_pull_request", hu)):
-        faltando = [c for c in COLS if c not in df.columns]
-        if faltando:
-            raise SystemExit(f"{nome} não tem as colunas {faltando}; ajuste COLS.")
-
-    ag = ag[COLS + (["agent"] if "agent" in ag.columns else [])].copy()
-    ag["grupo"] = "Agente de IA"
-    if "agent" not in ag.columns:
-        ag["agent"] = "desconhecido"
-    hu = hu[COLS].copy()
-    hu["grupo"] = "Humano"
-    hu["agent"] = "Humano"
-    bruto = pd.concat([ag, hu], ignore_index=True)
-    print(f"\nBruto: {len(ag):,} PRs de agentes | {len(hu):,} PRs humanos")
+    partes = []
+    for ling in LINGUAGENS:
+        df = pd.read_csv(DIR_BRUTOS / ARQUIVOS[ling], sep=";", header=None, names=COLUNAS)
+        df["programa"] = df["programa"].str.strip()
+        df["linguagem"] = ling
+        partes.append(df)
+    bruto = pd.concat(partes, ignore_index=True)
+    # VD: energia total medida = processador (PKG) + memória (DRAM), em joules
+    bruto["energia_j"] = bruto["pkg_j"] + bruto["dram_j"]
     return bruto
 
 
+# ---------------------------------------------------------------------------
 # 2. Limpeza (regras do protocolo)
-def limpar(bruto: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    log = {"bruto_agente": int((bruto.grupo == "Agente de IA").sum()),
-           "bruto_humano": int((bruto.grupo == "Humano").sum())}
-    df = bruto.drop_duplicates(subset=["id", "grupo"]).copy()
-    df["created_at"] = pd.to_datetime(df["created_at"], format="ISO8601", utc=True)
-    df["merged_at"] = pd.to_datetime(df["merged_at"], format="ISO8601", utc=True)
+# ---------------------------------------------------------------------------
+def limpar(bruto: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    log = {"execucoes_brutas": int(len(bruto)),
+           "brutas_por_linguagem": bruto.groupby("linguagem").size().to_dict()}
 
-    # R1: só PRs integrados (merged)
-    df = df[df["merged_at"].notna()]
-    log["apos_merged_agente"] = int((df.grupo == "Agente de IA").sum())
-    log["apos_merged_humano"] = int((df.grupo == "Humano").sum())
+    # R1: excluir execuções com leitura inválida do RAPL (energia ou tempo <= 0;
+    #     acontece quando o contador do processador estoura durante a execução)
+    invalida = (bruto["pkg_j"] <= 0) | (bruto["dram_j"] < 0) | (bruto["tempo_ms"] <= 0)
+    log["R1_excluidas"] = bruto.loc[invalida, ["linguagem", "programa"]].value_counts().reset_index().to_dict(orient="records")
+    df = bruto[~invalida].copy()
 
-    # VD: horas entre abertura e merge
-    df["horas_ate_merge"] = (df["merged_at"] - df["created_at"]).dt.total_seconds() / 3600
+    # R2: manter só programas medidos nas quatro linguagens (blocos completos)
+    cobertura = df.groupby("programa")["linguagem"].nunique()
+    completos = sorted(cobertura[cobertura == len(LINGUAGENS)].index)
+    log["R2_programas_excluidos"] = sorted(set(df["programa"]) - set(completos))
+    df = df[df["programa"].isin(completos)]
+    log["programas_blocos"] = completos
+    log["execucoes_validas"] = int(len(df))
+    log["execucoes_por_celula_min_max"] = [int(df.groupby(["programa", "linguagem"]).size().min()),
+                                          int(df.groupby(["programa", "linguagem"]).size().max())]
+    df.to_csv(DIR_LIMPOS / "execucoes_validas.csv", index=False)
 
-    # R2: tira tempos negativos ou vazios
-    invalidos = df["horas_ate_merge"].isna() | (df["horas_ate_merge"] < 0)
-    log["excluidos_tempo_invalido"] = int(invalidos.sum())
-    df = df[~invalidos]
-
-    # R3: só repositórios com PRs dos dois grupos
-    repos_ag = set(df.loc[df.grupo == "Agente de IA", "repo_url"])
-    repos_hu = set(df.loc[df.grupo == "Humano", "repo_url"])
-    comuns = repos_ag & repos_hu
-    df = df[df["repo_url"].isin(comuns)].copy()
-    log["repos_em_comum"] = len(comuns)
-    log["final_agente"] = int((df.grupo == "Agente de IA").sum())
-    log["final_humano"] = int((df.grupo == "Humano").sum())
-
-    df.to_csv(DIR_LIMPOS / "prs_merged.csv", index=False)
+    # Valor de cada célula (programa x linguagem) = mediana das execuções válidas
+    matriz = df.pivot_table(index="programa", columns="linguagem", values="energia_j", aggfunc="median")[LINGUAGENS]
+    matriz.round(3).to_csv(DIR_LIMPOS / "matriz_energia.csv")
     print("\nLimpeza:", json.dumps(log, indent=2, ensure_ascii=False))
-    return df, log
+    return df, matriz, log
 
 
+# ---------------------------------------------------------------------------
 # 3. Estatística
-def efeito_A(x: np.ndarray, y: np.ndarray) -> float:
-    """A de Vargha-Delaney = P(X > Y) + 0,5 P(X = Y), como na Aula 08."""
-    return float(stats.mannwhitneyu(x, y, alternative="two-sided").statistic / (len(x) * len(y)))
-
-
-def magnitude_A(a: float) -> str:
-    """Limiares de Vargha e Delaney (2000): 0,56 / 0,64 / 0,71."""
-    dist = abs(a - 0.5)
-    if dist < 0.06:
-        return "desprezível"
-    if dist < 0.14:
-        return "pequeno"
-    if dist < 0.21:
-        return "médio"
-    return "grande"
-
-
+# ---------------------------------------------------------------------------
 def r_bisserial(x, y) -> float:
-    """Efeito do Wilcoxon pareado (Kerby, 2014), como na Aula 08."""
+    """Efeito do Wilcoxon pareado (Kerby, 2014), como no apêndice da Aula 08."""
     d = np.asarray(x) - np.asarray(y)
     r = stats.rankdata(np.abs(d))
     zeros = r[d == 0].sum() / 2
@@ -144,130 +120,355 @@ def r_bisserial(x, y) -> float:
     return float((mais - menos) / (mais + menos))
 
 
-def bootstrap(x, y, rng, n_boot=N_BOOT):
-    dif_med, efeitos = np.empty(n_boot), np.empty(n_boot)
-    for b in range(n_boot):
-        xb = rng.choice(x, len(x), replace=True)
-        yb = rng.choice(y, len(y), replace=True)
-        dif_med[b] = np.median(xb) - np.median(yb)
-        efeitos[b] = efeito_A(xb, yb)
-    q = [2.5, 97.5]
-    return np.percentile(dif_med, q).tolist(), np.percentile(efeitos, q).tolist()
+def w_kendall(chi2: float, n: int, k: int) -> float:
+    """Efeito do Friedman, como no apêndice da Aula 08."""
+    return float(chi2 / (n * (k - 1)))
 
 
-def descritiva(df: pd.DataFrame, col="horas_ate_merge", por="grupo") -> pd.DataFrame:
-    g = df.groupby(por)[col]
+def magnitude_r(r: float) -> str:
+    a = abs(r)
+    return "desprezível" if a < 0.1 else "pequeno" if a < 0.3 else "médio" if a < 0.5 else "grande"
+
+
+def holm(pvals: list[float]) -> list[float]:
+    m = len(pvals)
+    ordem = np.argsort(pvals)
+    ajust = np.empty(m)
+    acumulado = 0.0
+    for i, j in enumerate(ordem):
+        acumulado = max(acumulado, min(1.0, (m - i) * pvals[j]))
+        ajust[j] = acumulado
+    return ajust.tolist()
+
+
+def descritiva(df: pd.DataFrame, matriz: pd.DataFrame) -> pd.DataFrame:
+    cel = df.groupby(["linguagem", "programa"])["energia_j"]
+    cv = (cel.std() / cel.mean() * 100).groupby("linguagem").median()
+    tempo = df.groupby(["linguagem", "programa"])["tempo_ms"].median().groupby("linguagem").median() / 1000
     t = pd.DataFrame({
-        "n": g.size(),
-        "media_h": g.mean(),
-        "dp_h": g.std(),
-        "Q1_h": g.quantile(0.25),
-        "mediana_h": g.median(),
-        "Q3_h": g.quantile(0.75),
-        "p90_h": g.quantile(0.90),
-        "pct_merge_menos_1min": g.apply(lambda s: 100 * (s < 1 / 60).mean()),
-    })
+        "n_programas": matriz.notna().sum(),
+        "Q1_J": matriz.quantile(0.25),
+        "mediana_J": matriz.median(),
+        "Q3_J": matriz.quantile(0.75),
+        "posto_medio": matriz.rank(axis=1).mean(),
+        "vezes_C_media_geom": np.exp(np.log(matriz.div(matriz["C"], axis=0)).mean()),
+        "tempo_mediano_s": tempo,
+        "cv_mediano_pct": cv,
+    }).loc[LINGUAGENS]
     return t.round(3)
 
 
-def teste_principal(df: pd.DataFrame, rng) -> dict:
-    x = df.loc[df.grupo == "Agente de IA", "horas_ate_merge"].to_numpy()
-    y = df.loc[df.grupo == "Humano", "horas_ate_merge"].to_numpy()
-    mw = stats.mannwhitneyu(x, y, alternative="two-sided")
-    a = efeito_A(x, y)
-    ic_dif, ic_a = bootstrap(x, y, rng)
-    return {
-        "teste": "Mann-Whitney U bilateral",
-        "n_agente": len(x), "n_humano": len(y),
-        "mediana_agente_h": float(np.median(x)),
-        "mediana_humano_h": float(np.median(y)),
-        "dif_medianas_h": float(np.median(x) - np.median(y)),
-        "IC95_dif_medianas_h": ic_dif,
-        "U": float(mw.statistic), "p_valor": float(mw.pvalue),
-        "alpha": ALPHA, "rejeita_H0": bool(mw.pvalue < ALPHA),
-        "A_vargha_delaney": a, "IC95_A": ic_a,
-        "magnitude": magnitude_A(a),
-        "cliff_delta_equivalente": 2 * a - 1,
-    }
+def teste_principal(matriz: pd.DataFrame) -> dict:
+    n, k = matriz.shape
+    fr = stats.friedmanchisquare(*[matriz[c] for c in LINGUAGENS])
+    return {"teste": "Friedman (blocos = programas)", "n_blocos": int(n), "k": int(k),
+            "qui2": float(fr.statistic), "gl": int(k - 1), "p_valor": float(fr.pvalue),
+            "alpha": ALPHA, "rejeita_H0": bool(fr.pvalue < ALPHA),
+            "W_kendall": w_kendall(fr.statistic, n, k),
+            "postos_medios": matriz.rank(axis=1).mean().round(3).to_dict()}
 
 
-# Análises exploratórias
-def exploratoria_blocos(df: pd.DataFrame) -> dict:
-    """Cada repositório é um bloco: mediana do agente x mediana humana."""
-    med = df.groupby(["repo_url", "grupo"])["horas_ate_merge"].median().unstack()
-    med = med.dropna()
-    dif = med["Agente de IA"] - med["Humano"]
-    w = stats.wilcoxon(med["Agente de IA"], med["Humano"], alternative="two-sided")
-    return {"teste": "Wilcoxon pareado por repositório (exploratória)",
-            "n_repos": int(len(med)), "mediana_das_diferencas_h": float(dif.median()),
-            "pct_repos_agente_mais_rapido": float(100 * (dif < 0).mean()),
-            "W": float(w.statistic), "p_valor": float(w.pvalue),
-            "r_bisserial": r_bisserial(med["Agente de IA"], med["Humano"])}
+def pos_teste(matriz: pd.DataFrame) -> pd.DataFrame:
+    linhas = []
+    for a, b in combinations(LINGUAGENS, 2):
+        w = stats.wilcoxon(matriz[a], matriz[b], alternative="two-sided")
+        lr = np.log(matriz[b] / matriz[a])                 # log da razão em cada bloco
+        razao = float(np.exp(lr.mean()))
+        meia = stats.t.ppf(0.975, len(lr) - 1) * lr.std(ddof=1) / np.sqrt(len(lr))
+        ic = [float(np.exp(lr.mean() - meia)), float(np.exp(lr.mean() + meia))]
+        linhas.append({"par": f"{a} x {b}", "W": float(w.statistic), "p_original": float(w.pvalue),
+                       "r_bisserial": r_bisserial(matriz[a], matriz[b]),
+                       "programas_em_que_A_gasta_menos": int((matriz[a] < matriz[b]).sum()),
+                       "razao_B_sobre_A_media_geom": razao,
+                       "IC95_razao": ic})
+    t = pd.DataFrame(linhas)
+    t["p_holm"] = holm(t["p_original"].tolist())
+    t["diferem"] = t["p_holm"] < ALPHA
+    t["magnitude"] = t["r_bisserial"].map(magnitude_r)
+    return t
 
 
-def exploratoria_sem_instantaneos(df: pd.DataFrame, rng) -> dict:
-    lim = LIMIAR_MERGE_INSTANTANEO_MIN / 60
-    sub = df[df["horas_ate_merge"] >= lim]
-    r = teste_principal(sub, rng)
-    r["teste"] = f"Mann-Whitney sem merges < {LIMIAR_MERGE_INSTANTANEO_MIN:g} min (exploratória)"
-    r["excluidos"] = int(len(df) - len(sub))
-    return r
+def exploratoria_tempo(df: pd.DataFrame) -> dict:
+    """E1: a linguagem mais rápida é a que gasta menos energia? (fora do teste confirmatório)"""
+    cel = df.groupby(["linguagem", "programa"])[["energia_j", "tempo_ms"]].median()
+    rho = stats.spearmanr(cel["energia_j"], cel["tempo_ms"])
+    pot = (cel["energia_j"] / (cel["tempo_ms"] / 1000)).groupby("linguagem").median()
+    return {"teste": "Correlação de Spearman entre energia e tempo (exploratória)",
+            "n_celulas": int(len(cel)), "rho": float(rho.statistic), "p_valor": float(rho.pvalue),
+            "potencia_media_W_por_linguagem": pot.round(2).to_dict()}
 
 
-# 4. Figura
-def figura(df: pd.DataFrame) -> None:
-    plt.rcParams.update({"font.family": "serif", "font.size": 9})
-    grupos = ["Humano", "Agente de IA"]
-    # piso de 1 min por causa do eixo log
-    dados = [np.clip(df.loc[df.grupo == g, "horas_ate_merge"], 1 / 60, None) for g in grupos]
-    fig, ax = plt.subplots(figsize=(3.3, 2.4))
-    ax.boxplot(dados, showfliers=False, widths=0.5,
-               medianprops={"color": "black", "linewidth": 1.5})
+# ---------------------------------------------------------------------------
+# 4. Figura: cada programa (bloco) no eixo x, energia em escala log
+# ---------------------------------------------------------------------------
+CORES = {"C": "#257de0", "Rust": "#f47230", "JavaScript": "#00b894", "Python": "#f2a600"}
+MARCAS = {"C": "o", "Rust": "s", "JavaScript": "^", "Python": "D"}
+
+
+def figura(matriz: pd.DataFrame) -> None:
+    plt.rcParams.update({"font.family": "serif", "font.size": 8})
+    ordem = matriz["C"].sort_values().index          # programas ordenados pela energia em C
+    m = matriz.loc[ordem]
+    x = np.arange(len(m))
+    fig, ax = plt.subplots(figsize=(3.4, 2.6))
+    deslocamento = dict(zip(LINGUAGENS, np.linspace(-0.24, 0.24, len(LINGUAGENS))))  # evita sobreposição
+    for ling in LINGUAGENS:
+        ax.plot(x + deslocamento[ling], m[ling], linestyle="none", marker=MARCAS[ling], markersize=4.5,
+                markerfacecolor=CORES[ling], markeredgecolor="white", markeredgewidth=0.8,
+                label=ling, zorder=3)
     ax.set_yscale("log")
-    ax.set_xticks([1, 2])
-    ax.set_xticklabels([f"{g}\n(n = {len(d):,})".replace(",", ".") for g, d in zip(grupos, dados)])
-    ax.set_ylabel("Tempo até o merge (log)")
-    ax.set_yticks([1 / 60, 1, 24, 24 * 7, 24 * 30])
-    ax.set_yticklabels(["1 min", "1 h", "1 dia", "1 sem.", "1 mês"])
-    ax.grid(axis="y", color="0.85", linewidth=0.6)
+    ax.set_ylabel("Energia (J, escala log)")
+    ax.set_xticks(x)
+    ax.set_xticklabels(ordem, rotation=40, ha="right", fontsize=7)
+    ax.grid(axis="y", which="major", color="0.88", linewidth=0.6, zorder=0)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
+    ax.legend(ncol=4, frameon=False, loc="lower center", bbox_to_anchor=(0.5, 1.0),
+              handletextpad=0.2, columnspacing=0.9, fontsize=7.5)
     fig.tight_layout()
-    fig.savefig(DIR_FIG / "fig1_tempo_merge.png", dpi=300)
-    fig.savefig(DIR_FIG / "fig1_tempo_merge.pdf")
+    fig.savefig(DIR_FIG / "fig1_energia_por_programa.png", dpi=300)
+    fig.savefig(DIR_FIG / "fig1_energia_por_programa.pdf")
     plt.close(fig)
 
 
+# ---------------------------------------------------------------------------
+# 5. Apresentação estatística no padrão das Aulas 04 a 08
+#    (descrever antes de comparar -> pressupostos -> teste principal e
+#     alternativo -> pós-teste -> relato)
+# ---------------------------------------------------------------------------
+def descritiva_classica(matriz: pd.DataFrame) -> pd.DataFrame:
+    """Aula 05: tendência central, dispersão e outliers pela regra 1,5 x IQR (valores por bloco, em J)."""
+    linhas = {}
+    for ling in LINGUAGENS:
+        v = matriz[ling]
+        q1, q3 = v.quantile(0.25), v.quantile(0.75)
+        iqr = q3 - q1
+        fora = v[(v < q1 - 1.5 * iqr) | (v > q3 + 1.5 * iqr)]
+        linhas[ling] = {"n": int(v.size), "media_J": v.mean(), "dp_J": v.std(ddof=1),
+                        "cv_pct": 100 * v.std(ddof=1) / v.mean(),
+                        "min_J": v.min(), "Q1_J": q1, "mediana_J": v.median(), "Q3_J": q3,
+                        "max_J": v.max(), "IQR_J": iqr, "n_outliers_1.5IQR": int(fora.size),
+                        "outliers": ", ".join(fora.index)}
+    return pd.DataFrame(linhas).T
+
+
+def anova_blocos_log(matriz: pd.DataFrame) -> tuple[dict, pd.DataFrame, np.ndarray]:
+    """Teste alternativo do protocolo: ANOVA em blocos (DBC, sem interação) sobre log10(energia)."""
+    y = np.log10(matriz[LINGUAGENS].to_numpy())
+    n, k = y.shape
+    g = y.mean()
+    med_trat, med_bloco = y.mean(axis=0), y.mean(axis=1)
+    sq_trat = n * ((med_trat - g) ** 2).sum()
+    sq_bloco = k * ((med_bloco - g) ** 2).sum()
+    sq_total = ((y - g) ** 2).sum()
+    sq_erro = sq_total - sq_trat - sq_bloco
+    gl_t, gl_b, gl_e = k - 1, n - 1, (k - 1) * (n - 1)
+    qm_t, qm_b, qm_e = sq_trat / gl_t, sq_bloco / gl_b, sq_erro / gl_e
+    f_t, f_b = qm_t / qm_e, qm_b / qm_e
+    p_t, p_b = stats.f.sf(f_t, gl_t, gl_e), stats.f.sf(f_b, gl_b, gl_e)
+    tabela = pd.DataFrame({
+        "fonte": ["Linguagem (tratamento)", "Programa (bloco)", "Erro", "Total"],
+        "SQ": [sq_trat, sq_bloco, sq_erro, sq_total],
+        "gl": [gl_t, gl_b, gl_e, n * k - 1],
+        "QM": [qm_t, qm_b, qm_e, np.nan],
+        "F": [f_t, f_b, np.nan, np.nan],
+        "p_valor": [p_t, p_b, np.nan, np.nan]})
+    residuos = y - med_bloco[:, None] - med_trat[None, :] + g
+    res = {"teste": "ANOVA em blocos sobre log10(energia) (alternativo)",
+           "F": float(f_t), "gl": [int(gl_t), int(gl_e)], "p_valor": float(p_t),
+           "rejeita_H0": bool(p_t < ALPHA),
+           "eta2_parcial": float(sq_trat / (sq_trat + sq_erro)),
+           "F_blocos": float(f_b), "p_blocos": float(p_b)}
+    return res, tabela, residuos
+
+
+def pressupostos(matriz: pd.DataFrame, residuos: np.ndarray) -> dict:
+    """Aula 08: normalidade (Shapiro-Wilk) e homocedasticidade (s_max < 2 x s_min)."""
+    sw_bruto = {l: float(stats.shapiro(matriz[l]).pvalue) for l in LINGUAGENS}
+    sw_res = stats.shapiro(residuos.ravel())
+    dp_res = dict(zip(LINGUAGENS, residuos.std(axis=0, ddof=1)))
+    razao = max(dp_res.values()) / min(dp_res.values())
+    return {"independencia": "garantida pelo desenho: cada execução é independente e cada programa é um bloco",
+            "shapiro_energia_bruta_p": sw_bruto,
+            "normalidade_bruta_rejeitada_em": [l for l, pv in sw_bruto.items() if pv < ALPHA],
+            "shapiro_residuos_anova_log": {"W": float(sw_res.statistic), "p_valor": float(sw_res.pvalue)},
+            "residuos_normais": bool(sw_res.pvalue >= ALPHA),
+            "dp_residuos_por_linguagem": {l: float(v) for l, v in dp_res.items()},
+            "razao_smax_smin": float(razao),
+            "homocedasticidade_ok": bool(razao < 2)}
+
+
+def figura_boxplot(matriz: pd.DataFrame) -> None:
+    """Figura 2: boxplot por linguagem (Aula 04: compare grupos com boxplot)."""
+    plt.rcParams.update({"font.family": "serif", "font.size": 8})
+    fig, ax = plt.subplots(figsize=(3.4, 2.3))
+    bp = ax.boxplot([matriz[l] for l in LINGUAGENS], widths=0.5, patch_artist=True,
+                    medianprops={"color": "black", "linewidth": 1.4},
+                    flierprops={"marker": "o", "markersize": 3.5, "markerfacecolor": "white",
+                                "markeredgecolor": "0.3"})
+    for caixa, ling in zip(bp["boxes"], LINGUAGENS):
+        caixa.set_facecolor(CORES[ling])
+        caixa.set_alpha(0.85)
+    ax.set_yscale("log")
+    ax.set_xticks(range(1, len(LINGUAGENS) + 1))
+    ax.set_xticklabels(LINGUAGENS)
+    ax.set_ylabel("Energia (J, escala log)")
+    ax.grid(axis="y", color="0.88", linewidth=0.6, zorder=0)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(DIR_FIG / "fig2_boxplot_linguagens.png", dpi=300)
+    fig.savefig(DIR_FIG / "fig2_boxplot_linguagens.pdf")
+    plt.close(fig)
+
+
+def figura_diagnostico(matriz: pd.DataFrame, residuos: np.ndarray) -> None:
+    """Figura 3 (só no repositório): histograma por linguagem (Aula 04) e Q-Q dos resíduos (Aula 08)."""
+    plt.rcParams.update({"font.family": "serif", "font.size": 8})
+    fig = plt.figure(figsize=(7.0, 3.6))
+    gs = fig.add_gridspec(2, 3, width_ratios=[1, 1, 1.25])
+    bins = np.logspace(np.log10(matriz.min().min()) - 0.05, np.log10(matriz.max().max()) + 0.05, 10)
+    for idx, ling in enumerate(LINGUAGENS):
+        ax = fig.add_subplot(gs[idx // 2, idx % 2])
+        ax.hist(matriz[ling], bins=bins, color=CORES[ling], edgecolor="white", linewidth=1)
+        ax.set_xscale("log")
+        ax.set_title(ling, fontsize=8)
+        ax.set_ylim(0, 5.5)
+        ax.set_yticks([0, 2, 4])
+        if idx % 2 == 0:
+            ax.set_ylabel("Programas")
+        if idx >= 2:
+            ax.set_xlabel("Energia (J, log)")
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+    ax = fig.add_subplot(gs[:, 2])
+    (osm, osr), (incl, inter, _) = stats.probplot(residuos.ravel(), dist="norm")
+    ax.plot(osm, osr, "o", markersize=3.5, color="#257de0")
+    ax.plot(osm, incl * osm + inter, color="0.3", linewidth=1)
+    ax.set_xlabel("Quantis teóricos (normal)")
+    ax.set_ylabel("Resíduos (log10 J)")
+    ax.set_title("Q-Q dos resíduos da ANOVA em blocos", fontsize=8)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(DIR_FIG / "fig3_diagnostico.png", dpi=300)
+    plt.close(fig)
+
+
+def fmt_p(p: float) -> str:
+    return "p < 0,001" if p < 0.001 else f"p = {p:.3f}".replace(".", ",")
+
+
+def num(x: float, d: int = 2) -> str:
+    return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def relatorio(log, desc_cl, press, principal, anova, tab_anova, pares, e1) -> str:
+    L = []
+    L.append("# Relatório estatístico (gerado por analise.py)\n")
+    L.append("Roteiro em 6 passos da Aula 08. Valores de energia em joules (J); cada valor é a mediana das execuções válidas de um programa (bloco).\n")
+    L.append("## Passo 1 e 2: tratamentos e desenho\n")
+    L.append(f"- k = {principal['k']} tratamentos (C, Rust, JavaScript, Python) em n = {principal['n_blocos']} blocos (programas). Cada programa recebe as quatro linguagens: **desenho em blocos**.")
+    L.append("- H0: Med(C) = Med(Rust) = Med(JavaScript) = Med(Python).  H1 (bilateral): pelo menos um par difere.  α = 0,05.\n")
+    L.append("## Passo 3: protocolo\n")
+    L.append("- Teste principal: **Friedman** (blocos, não exige normalidade). Teste alternativo: **ANOVA em blocos sobre log10(energia)**. Pós-teste: Wilcoxon pareado com correção de Holm.\n")
+    L.append("## Descrever antes de comparar (Aula 05)\n")
+    t = desc_cl.copy()
+    cols = ["n", "media_J", "dp_J", "cv_pct", "min_J", "Q1_J", "mediana_J", "Q3_J", "max_J", "IQR_J", "n_outliers_1.5IQR"]
+    L.append("| Linguagem | n | Média | DP | CV (%) | Mín | Q1 | Mediana | Q3 | Máx | IQR | Outliers (1,5·IQR) |")
+    L.append("|---|" + "---|" * len(cols))
+    for ling, r in t.iterrows():
+        L.append(f"| {ling} | {int(r['n'])} | " + " | ".join(num(float(r[c]), 1) for c in cols[1:-1]) +
+                 f" | {int(r['n_outliers_1.5IQR'])}{' (' + r['outliers'] + ')' if r['outliers'] else ''} |")
+    L.append("\nA média fica bem acima da mediana em todas as linguagens e o CV passa de 100%: a distribuição é assimétrica à direita, porque o tamanho dos programas varia em ordens de grandeza. Por isso a comparação é feita **dentro de cada bloco** e em escala log. Ver `figuras/fig2_boxplot_linguagens.png` e `figuras/fig3_diagnostico.png`.\n")
+    L.append("## Passo 4: pressupostos e teste principal\n")
+    L.append("| Pressuposto | Como verificar | Resultado |")
+    L.append("|---|---|---|")
+    L.append(f"| Independência | Pelo desenho | {press['independencia']} |")
+    bruto = ", ".join(f"{l}: {fmt_p(p)}" for l, p in press["shapiro_energia_bruta_p"].items())
+    L.append(f"| Normalidade da energia bruta | Shapiro-Wilk por linguagem | {bruto} |")
+    sr = press["shapiro_residuos_anova_log"]
+    L.append(f"| Normalidade dos resíduos (ANOVA log) | Shapiro-Wilk nos 36 resíduos | W = {num(sr['W'], 3)}, {fmt_p(sr['p_valor'])}: {'atendida' if press['residuos_normais'] else 'violada'} |")
+    L.append(f"| Homocedasticidade (resíduos) | s_max < 2 × s_min | razão = {num(press['razao_smax_smin'])}: {'atendida' if press['homocedasticidade_ok'] else 'violada'} |")
+    L.append("")
+    L.append(f"**Teste principal (Friedman):** χ²({principal['gl']}) = {num(principal['qui2'])}, {fmt_p(principal['p_valor'])} ⇒ "
+             f"{'rejeita-se H0' if principal['rejeita_H0'] else 'não se rejeita H0'}. W de Kendall = {num(principal['W_kendall'])} (concordância forte entre os programas). "
+             "Postos médios: " + "; ".join(f"{l} {num(v)}" for l, v in principal["postos_medios"].items()) + ".\n")
+    L.append("**Teste alternativo (ANOVA em blocos, log10):**\n")
+    L.append("| Fonte | SQ | gl | QM | F | p |")
+    L.append("|---|---|---|---|---|---|")
+    for _, r in tab_anova.iterrows():
+        L.append(f"| {r['fonte']} | {num(r['SQ'], 3)} | {int(r['gl'])} | {'' if pd.isna(r['QM']) else num(r['QM'], 3)} | "
+                 f"{'' if pd.isna(r['F']) else num(r['F'])} | {'' if pd.isna(r['p_valor']) else fmt_p(r['p_valor'])} |")
+    L.append(f"\nF({anova['gl'][0]}; {anova['gl'][1]}) = {num(anova['F'])}, {fmt_p(anova['p_valor'])}; η² parcial = {num(anova['eta2_parcial'])}. "
+             f"{'Os dois testes concordam.' if anova['rejeita_H0'] == principal['rejeita_H0'] else 'Os testes discordam; vale o principal (protocolo).'}"
+             f"{'' if press['homocedasticidade_ok'] and press['residuos_normais'] else ' Como a ANOVA tem pressuposto violado (' + ('homocedasticidade' if not press['homocedasticidade_ok'] else 'normalidade') + '), ela serve só como confirmação; a decisão vem do Friedman, que não depende desses pressupostos.'}\n")
+    L.append("## Passo 5: pós-teste (Wilcoxon pareado + Holm)\n")
+    L.append("| Par (A × B) | p original | p Holm | Difere? | r bisserial | Razão B/A (média geom.) | IC 95% da razão |")
+    L.append("|---|---|---|---|---|---|---|")
+    for _, r in pares.iterrows():
+        ic = r["IC95_razao"]
+        L.append(f"| {r['par']} | {num(r['p_original'], 4)} | {num(r['p_holm'], 4)} | {'sim' if r['diferem'] else 'não'} | "
+                 f"{num(r['r_bisserial'])} ({r['magnitude']}) | {num(r['razao_B_sobre_A_media_geom'])} | [{num(ic[0])}; {num(ic[1])}] |")
+    L.append("")
+    L.append("## Passo 6: relato na unidade original\n")
+    L.append("- As linguagens diferem em energia (Friedman e ANOVA em blocos concordam). Todos os pares diferem, exceto C × Rust, cujo IC da razão inclui 1.")
+    rz = {r["par"]: r for _, r in pares.iterrows()}
+    L.append(f"- Para resolver o mesmo programa, JavaScript gasta em média {num(rz['C x JavaScript']['razao_B_sobre_A_media_geom'], 1)} vezes e Python "
+             f"{num(rz['C x Python']['razao_B_sobre_A_media_geom'], 1)} vezes a energia de C.")
+    L.append(f"- Análise exploratória (fora do teste confirmatório): energia × tempo, Spearman ρ = {num(e1['rho'])} ({fmt_p(e1['p_valor'])}, n = {e1['n_celulas']}).")
+    L.append(f"\nLimpeza: {log['execucoes_brutas']} execuções brutas, {len(log['R1_excluidas'])} leituras inválidas excluídas (R1), programas excluídos pela R2: {', '.join(log['R2_programas_excluidos'])}; {log['execucoes_validas']} execuções válidas.")
+    return "\n".join(L) + "\n"
+
+
+# ---------------------------------------------------------------------------
 def main() -> None:
-    rng = np.random.default_rng(SEED)
-    df, log = limpar(carregar())
+    baixar_base()
+    df, matriz, log = limpar(carregar())
 
-    desc = descritiva(df)
+    desc = descritiva(df, matriz)
     desc.to_csv(DIR_RES / "tabela_descritiva.csv")
-    print("\nDescritiva (horas até o merge):\n", desc.to_string())
+    print("\nMatriz de energia (J), mediana por programa:\n", matriz.round(1).to_string())
+    print("\nDescritiva:\n", desc.to_string())
 
-    desc_agente = descritiva(df, por="agent")
-    desc_agente.to_csv(DIR_RES / "tabela_descritiva_por_agente.csv")
-
-    principal = teste_principal(df, rng)
+    principal = teste_principal(matriz)
     print("\nTeste principal:", json.dumps(principal, indent=2, ensure_ascii=False))
 
-    expl = [exploratoria_blocos(df), exploratoria_sem_instantaneos(df, rng)]
-    for e in expl:
-        print("\n", json.dumps(e, indent=2, ensure_ascii=False))
+    pares = pos_teste(matriz)
+    pares.to_csv(DIR_RES / "pares_wilcoxon_holm.csv", index=False)
+    print("\nPós-teste (Wilcoxon + Holm):\n", pares.round(4).to_string())
 
-    figura(df)
+    e1 = exploratoria_tempo(df)
+    print("\n", json.dumps(e1, indent=2, ensure_ascii=False))
 
-    periodo = {g: [str(s.min().date()), str(s.max().date())]
-               for g, s in df.groupby("grupo")["created_at"]}
-    out = {"base": f"{HF_REPO}@{HF_REVISION}", "seed": SEED, "n_boot": N_BOOT,
-           "limpeza": log, "periodo_criacao": periodo,
-           "descritiva": desc.reset_index().to_dict(orient="records"),
-           "principal": principal, "exploratorias": expl,
-           "total_testes_realizados": 1 + len(expl)}
+    figura(matriz)
+
+    # Apresentação estatística completa (Aulas 04 a 08)
+    desc_cl = descritiva_classica(matriz)
+    desc_cl.to_csv(DIR_RES / "descritiva_classica.csv")
+    anova, tab_anova, residuos = anova_blocos_log(matriz)
+    tab_anova.to_csv(DIR_RES / "anova_blocos_log.csv", index=False)
+    press = pressupostos(matriz, residuos)
+    print("\nPressupostos:", json.dumps(press, indent=2, ensure_ascii=False))
+    print("\nANOVA em blocos (log10):\n", tab_anova.round(4).to_string())
+    figura_boxplot(matriz)
+    figura_diagnostico(matriz, residuos)
+    rel = relatorio(log, desc_cl, press, principal, anova, tab_anova, pares, e1)
+    (DIR_RES / "relatorio_estatistico.md").write_text(rel, encoding="utf-8")
+
+    out = {"base": f"{REPO_URL}@{COMMIT}", "limpeza": log,
+           "matriz_energia_J": matriz.round(3).to_dict(),
+           "descritiva": desc.reset_index(names="linguagem").to_dict(orient="records"),
+           "principal": principal,
+           "pos_teste": pares.to_dict(orient="records"),
+           "teste_alternativo": anova,
+           "pressupostos": press,
+           "descritiva_classica": desc_cl.reset_index(names="linguagem").to_dict(orient="records"),
+           "exploratorias": [e1],
+           "total_testes_realizados": 1 + 1 + len(pares) + 1}
     (DIR_RES / "resultados.json").write_text(
         json.dumps(out, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
-    print("\nArquivos salvos em resultados/ e figuras/.")
+    print("\nArquivos salvos em dados/limpos/, resultados/ e figuras/.")
 
 
 if __name__ == "__main__":

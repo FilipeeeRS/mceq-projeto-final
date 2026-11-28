@@ -1,3 +1,5 @@
-grupo,n,media_h,dp_h,Q1_h,mediana_h,Q3_h,p90_h,pct_merge_menos_1min
-Agente de IA,5292,52.518,153.698,0.24,2.388,25.736,134.038,5.688
-Humano,4828,58.495,188.205,0.417,3.84,29.154,140.592,5.282
+linguagem,n_programas,Q1_J,mediana_J,Q3_J,posto_medio,vezes_C_media_geom,tempo_mediano_s,cv_mediano_pct
+C,9,32.615,45.139,84.93,1.333,1.0,1.123,1.64
+Rust,9,34.785,60.865,70.039,1.778,1.107,1.254,0.918
+JavaScript,9,98.463,142.592,528.886,3.0,4.202,6.762,1.086
+Python,9,1750.857,2225.21,9397.362,3.889,45.066,74.038,1.358

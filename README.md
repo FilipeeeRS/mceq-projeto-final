@@ -1,59 +1,104 @@
-# Tempo até o merge: PRs de agentes de IA × PRs humanos
+# Consumo de energia de C, Rust, JavaScript e Python
 
 Projeto Final de MCEQ 12576 (PUC-Campinas, 2º semestre de 2026).
 
+**Vídeo da equipe (YouTube, não listado):** _[link a inserir]_
+
 ## Pergunta
 
-Em repositórios open source populares do GitHub, PRs abertos por agentes autônomos de IA têm tempo até o merge diferente do tempo de PRs abertos por humanos?
+Nos mesmos programas do Computer Language Benchmarks Game, a energia consumida difere entre C, Rust, JavaScript e Python?
 
-- H0: as distribuições do tempo até o merge são iguais nos dois grupos.
-- H1 (bilateral): as distribuições diferem.
-- Estudo **observacional**: os resultados indicam associação, não causa.
+- H0: Med(C) = Med(Rust) = Med(JavaScript) = Med(Python), dentro de cada programa.
+- H1 (bilateral): pelo menos um par de linguagens difere.
+- Desenho **em blocos**: cada programa é um bloco e é medido nas quatro linguagens.
 
 O plano completo, registrado antes da análise, está em [`PROTOCOLO.md`](PROTOCOLO.md).
 
 ## Dados
 
-- **Base:** AIDev v3 (Li, Zhang e Hassan, 2025), https://huggingface.co/datasets/hao-li/AIDev/tree/v3
-- **Artigo de origem:** arXiv:2507.15003
-- **Tabelas usadas:** `pull_request` (PRs de agentes, repositórios com mais de 100 estrelas) e `human_pull_request` (PRs humanos dos mesmos repositórios, com mais de 500 estrelas)
-- **Licença:** CC BY 4.0
-- **Data de acesso:** ____/____/2026
+- **Base:** Energy-Languages, do Green Software Lab (Universidade do Minho / INESC TEC): https://github.com/greensoftwarelab/Energy-Languages
+- **Versão:** commit `1356528` (27/02/2022). Os CSVs de resultados foram adicionados em 28/08/2017 e não mudaram desde então: são as medições do artigo de 2017 (Intel Core i5-4460, Ubuntu 16.10).
+- **Artigos de origem:** Pereira et al., SLE 2017 (doi:10.1145/3136014.3136031) e Science of Computer Programming 205, 2021 (doi:10.1016/j.scico.2021.102609)
+- **Licença:** MIT
+- **Data de acesso:** 26/11/2026
+- **Arquivos usados:** `C/C.csv`, `Rust/Rust.csv`, `JavaScript/JavaScript.csv`, `Python/Python.csv`. Os CSVs não têm cabeçalho; pelo código do medidor (`RAPL/main.c`), as colunas são: programa; energia do processador (PKG, J); energia dos núcleos (J); GPU (J); memória (DRAM, J); tempo (ms).
 
-O script baixa os arquivos brutos direto do Hugging Face (versão fixa `v3`), então eles não ficam neste repositório. A pasta `dados/limpos/` é gerada pelo script.
+O script clona a base em `dados/brutos/` (fora do controle de versão) e fixa o commit, então qualquer pessoa obtém os mesmos dados brutos.
 
 ## Como reexecutar
 
-No Google Colab, abra `analise.ipynb` e rode todas as células. Ou, localmente:
+**Opção principal: notebook (`analise.ipynb`).** Abra no Google Colab (ou Jupyter) e rode *Executar tudo*. Ele é autossuficiente: baixa a base no commit fixo e apresenta a análise passo a passo, no roteiro das aulas:
+
+1. Dados brutos e limpeza (regras R1 e R2)
+2. Hipóteses, desenho em blocos e protocolo
+3. Descrição antes de comparar: média, DP, CV, quartis, IQR e outliers (1,5·IQR); boxplot, histogramas e gráfico por programa
+4. Pressupostos: Shapiro-Wilk, Q-Q dos resíduos e s_max < 2·s_min
+5. Teste principal (Friedman + W de Kendall) e alternativo (ANOVA em blocos + η² parcial)
+6. Pós-teste (Wilcoxon + Holm, r bisserial, razão de energia com IC 95%)
+7. Relato na unidade original, análise exploratória e ameaças à validade
+
+O notebook já vem executado, com todas as saídas e gráficos visíveis no GitHub.
+
+**Opção alternativa: script.** `python analise.py` gera os mesmos números e figuras, mais o relatório `resultados/relatorio_estatistico.md`. Os dois foram conferidos e dão resultados idênticos.
 
 ```bash
 pip install -r requirements.txt
 python analise.py
 ```
 
-Leva poucos minutos (download de ~20 MB + 2000 reamostragens de bootstrap). A semente é fixa (`2026`), então os números saem iguais a cada execução.
+Leva menos de um minuto. Não há aleatoriedade na análise, então os números saem sempre iguais.
+
+## Resultados
+
+Energia total (processador + memória), mediana das execuções válidas, em joules:
+
+| Programa | C | Rust | JavaScript | Python |
+|---|---|---|---|---|
+| binary-trees | 51,1 | 60,9 | 528,9 | 2.225,2 |
+| fannkuch-redux | 274,0 | 299,2 | 736,1 | 15.448,0 |
+| fasta | 35,6 | 34,8 | 113,8 | 1.750,9 |
+| k-nucleotide | 117,0 | 95,7 | 1.446,0 | 1.973,7 |
+| mandelbrot | 45,1 | 51,2 | 307,2 | 9.397,4 |
+| n-body | 84,9 | 70,0 | 142,6 | 13.131,9 |
+| regex-redux | 32,6 | 62,4 | 46,2 | 232,2 |
+| reverse-complement | 8,8 | 9,7 | 51,5 | 46,9 |
+| spectral-norm | 24,9 | 30,6 | 98,5 | 7.719,5 |
+
+- **Limpeza:** 500 execuções brutas; a R1 excluiu 2 leituras inválidas (Python, n-body e mandelbrot); a R2 excluiu pidigits (sem JavaScript) e thread-ring (só em C). Restaram 448 execuções em 9 programas.
+- **Descrição (Aula 05):** a média fica bem acima da mediana em todas as linguagens e o CV passa de 100%: a energia é muito assimétrica, porque os programas variam em ordens de grandeza. Por isso a comparação é feita dentro de cada bloco e em escala log.
+- **Pressupostos (Aula 08):** a energia bruta não é normal (Shapiro-Wilk p < 0,05 em C, Rust e JavaScript). Na ANOVA sobre log10, os resíduos são normais (W = 0,974, p = 0,536), mas a homocedasticidade falha (s_max/s_min = 2,98 > 2). Isso justifica o Friedman como teste principal.
+- **Teste confirmatório:** Friedman χ²(3) = 21,93, p < 0,001; W de Kendall = 0,81 (concordância forte entre os programas). Postos médios: C 1,33; Rust 1,78; JavaScript 3,00; Python 3,89.
+- **Teste alternativo:** ANOVA em blocos sobre log10(energia), F(3; 24) = 39,52, p < 0,001, η² parcial = 0,83. Concorda com o Friedman; serve só como confirmação, porque um pressuposto foi violado.
+- **Pós-teste (Wilcoxon + Holm):** todos os pares diferem (p ajustado = 0,023, r bisserial ≥ 0,96 em módulo), exceto **C × Rust** (p = 0,43; Rust gasta menos em 3 dos 9 programas).
+- **Na unidade original (média geométrica, IC 95%):** Rust gasta 1,1 vez a energia de C (0,9 a 1,3); JavaScript, 4,2 vezes (2,3 a 7,5); Python, 45 vezes (15 a 136).
+- **E1 (análise exploratória):** energia e tempo têm correlação de Spearman ρ = 0,99 nas 36 células. A potência média fica entre 22 W (JavaScript) e 50 W (Python): a diferença de energia vem quase toda do tempo de execução.
+
+**Leitura:** a energia difere muito entre as linguagens, com Python e JavaScript bem acima de C e Rust, mas a ordem é praticamente a ordem do tempo de execução. O resultado vale para essas implementações, nessa máquina (2017) e nesses programas.
 
 ## O que o script gera
 
 | Arquivo | Conteúdo |
 |---|---|
-| `dados/limpos/prs_merged.csv` | PRs integrados depois da limpeza (regras R1 a R3 do protocolo) |
-| `resultados/tabela_descritiva.csv` | n, média, DP, quartis, P90 e % de merges em menos de 1 min, por grupo |
-| `resultados/tabela_descritiva_por_agente.csv` | A mesma tabela, por agente |
-| `resultados/resultados.json` | Contagens da limpeza, teste principal, efeito, ICs e análises exploratórias |
-| `figuras/fig1_tempo_merge.png` / `.pdf` | Boxplot do tempo até o merge (escala log) |
-
-## Análises
-
-- **Confirmatória:** Mann-Whitney U bilateral, α = 0,05; A de Vargha-Delaney e diferença das medianas com IC 95% por bootstrap.
-- **Exploratórias** (fora do protocolo confirmatório): E1, Wilcoxon pareado com o repositório como bloco (r bisserial); E2, teste principal sem merges em menos de 1 minuto; E3, descritiva por agente.
+| `dados/limpos/execucoes_validas.csv` | Uma linha por execução válida, depois das regras R1 e R2 |
+| `dados/limpos/matriz_energia.csv` | Mediana da energia por programa (bloco) e linguagem |
+| `resultados/tabela_descritiva.csv` | Quartis, posto médio, razão sobre C, tempo mediano e variação entre execuções |
+| `resultados/pares_wilcoxon_holm.csv` | Os 6 pares do pós-teste, com p original, p de Holm, r bisserial e razão de energia com IC 95% |
+| `resultados/relatorio_estatistico.md` | **Relatório completo no roteiro de 6 passos da Aula 08** (descritiva, pressupostos, teste principal e alternativo, pós-teste, relato) |
+| `resultados/descritiva_classica.csv` | Média, DP, CV, mínimo, quartis, máximo, IQR e outliers (1,5·IQR) por linguagem |
+| `resultados/anova_blocos_log.csv` | Tabela da ANOVA em blocos (teste alternativo) |
+| `resultados/resultados.json` | Tudo acima, mais o teste de Friedman e a análise exploratória |
+| `resultados/execucao.log` | Saída completa da execução |
+| `figuras/fig1_energia_por_programa.png` / `.pdf` | Energia por programa e linguagem (escala log) |
+| `figuras/fig2_boxplot_linguagens.png` / `.pdf` | Boxplot da energia por linguagem (escala log) |
+| `figuras/fig3_diagnostico.png` | Histograma por linguagem e Q-Q dos resíduos da ANOVA |
 
 ## Estrutura
 
 ```
-analise.py          script principal (dados brutos -> números e figura do artigo)
-analise.ipynb       o mesmo, para rodar no Colab
+analise.py          script equivalente (dados brutos -> números, figuras e relatório)
+analise.ipynb       notebook autossuficiente, passo a passo (principal)
 PROTOCOLO.md        protocolo de 1 página
+ROTEIRO_VIDEO.md    divisão do vídeo entre os membros
 requirements.txt
 dados/limpos/       gerado pelo script
 resultados/         gerado pelo script

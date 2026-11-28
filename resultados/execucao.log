@@ -1,82 +1,140 @@
-Colunas pull_request:       ['id', 'number', 'title', 'body', 'agent', 'user_id', 'user', 'state', 'created_at', 'closed_at', 'merged_at', 'repo_id', 'repo_url', 'html_url']
-Colunas human_pull_request: ['id', 'number', 'title', 'user', 'user_id', 'state', 'created_at', 'closed_at', 'merged_at', 'repo_url', 'html_url', 'body', 'agent']
-
-Bruto: 33,596 PRs de agentes | 6,618 PRs humanos
 
 Limpeza: {
-  "bruto_agente": 33596,
-  "bruto_humano": 6618,
-  "apos_merged_agente": 24014,
-  "apos_merged_humano": 5081,
-  "excluidos_tempo_invalido": 0,
-  "repos_em_comum": 520,
-  "final_agente": 5292,
-  "final_humano": 4828
+  "execucoes_brutas": 500,
+  "brutas_por_linguagem": {
+    "C": 210,
+    "JavaScript": 90,
+    "Python": 100,
+    "Rust": 100
+  },
+  "R1_excluidas": [
+    {
+      "linguagem": "Python",
+      "programa": "n-body",
+      "count": 1
+    },
+    {
+      "linguagem": "Python",
+      "programa": "mandelbrot",
+      "count": 1
+    }
+  ],
+  "R2_programas_excluidos": [
+    "pidigits",
+    "thread-ring"
+  ],
+  "programas_blocos": [
+    "binary-trees",
+    "fannkuch-redux",
+    "fasta",
+    "k-nucleotide",
+    "mandelbrot",
+    "n-body",
+    "regex-redux",
+    "reverse-complement",
+    "spectral-norm"
+  ],
+  "execucoes_validas": 448,
+  "execucoes_por_celula_min_max": [
+    9,
+    20
+  ]
 }
 
-Descritiva (horas até o merge):
-                  n  media_h     dp_h   Q1_h  mediana_h    Q3_h    p90_h  pct_merge_menos_1min
-grupo                                                                                        
-Agente de IA  5292   52.518  153.698  0.240      2.388  25.736  134.038                 5.688
-Humano        4828   58.495  188.205  0.417      3.840  29.154  140.592                 5.282
+Matriz de energia (J), mediana por programa:
+ linguagem               C   Rust  JavaScript   Python
+programa                                             
+binary-trees         51.1   60.9       528.9   2225.2
+fannkuch-redux      274.0  299.2       736.1  15448.0
+fasta                35.6   34.8       113.8   1750.9
+k-nucleotide        117.0   95.7      1446.0   1973.7
+mandelbrot           45.1   51.2       307.2   9397.4
+n-body               84.9   70.0       142.6  13131.9
+regex-redux          32.6   62.4        46.2    232.2
+reverse-complement    8.8    9.7        51.5     46.9
+spectral-norm        24.9   30.6        98.5   7719.5
+
+Descritiva:
+             n_programas      Q1_J  mediana_J      Q3_J  posto_medio  vezes_C_media_geom  tempo_mediano_s  cv_mediano_pct
+linguagem                                                                                                               
+C                     9    32.615     45.139    84.930        1.333               1.000            1.123           1.640
+Rust                  9    34.785     60.865    70.039        1.778               1.107            1.254           0.918
+JavaScript            9    98.463    142.592   528.886        3.000               4.202            6.762           1.086
+Python                9  1750.857   2225.210  9397.362        3.889              45.066           74.038           1.358
 
 Teste principal: {
-  "teste": "Mann-Whitney U bilateral",
-  "n_agente": 5292,
-  "n_humano": 4828,
-  "mediana_agente_h": 2.388055555555556,
-  "mediana_humano_h": 3.840138888888889,
-  "dif_medianas_h": -1.4520833333333334,
-  "IC95_dif_medianas_h": [
-    -2.08071875,
-    -0.872378472222223
-  ],
-  "U": 11960682.0,
-  "p_valor": 2.914358645172095e-08,
+  "teste": "Friedman (blocos = programas)",
+  "n_blocos": 9,
+  "k": 4,
+  "qui2": 21.933333333333337,
+  "gl": 3,
+  "p_valor": 6.734810839560566e-05,
   "alpha": 0.05,
   "rejeita_H0": true,
-  "A_vargha_delaney": 0.4681325581875943,
-  "IC95_A": [
-    0.4575406801022443,
-    0.4794922385033826
-  ],
-  "magnitude": "desprezível",
-  "cliff_delta_equivalente": -0.06373488362481139
+  "W_kendall": 0.8123456790123458,
+  "postos_medios": {
+    "C": 1.333,
+    "Rust": 1.778,
+    "JavaScript": 3.0,
+    "Python": 3.889
+  }
 }
+
+Pós-teste (Wilcoxon + Holm):
+                    par     W  p_original  r_bisserial  programas_em_que_A_gasta_menos  razao_B_sobre_A_media_geom                                IC95_razao  p_holm  diferem magnitude
+0             C x Rust  15.0      0.4258      -0.3333                               6                      1.1073  [0.9118213200114004, 1.3447310052186507]  0.4258    False     médio
+1       C x JavaScript   0.0      0.0039      -1.0000                               9                      4.2021   [2.3432861313962956, 7.535449521664984]  0.0234     True    grande
+2           C x Python   0.0      0.0039      -1.0000                               9                     45.0656    [14.89971089107445, 136.3050628402416]  0.0234     True    grande
+3    Rust x JavaScript   1.0      0.0078      -0.9556                               8                      3.7949   [1.9270803052781564, 7.472905892834825]  0.0234     True    grande
+4        Rust x Python   0.0      0.0039      -1.0000                               9                     40.6979  [12.545840792883741, 132.02157085571926]  0.0234     True    grande
+5  JavaScript x Python   1.0      0.0078      -0.9556                               8                     10.7245   [2.9943305547264156, 38.41099876305755]  0.0234     True    grande
 
  {
-  "teste": "Wilcoxon pareado por repositório (exploratória)",
-  "n_repos": 520,
-  "mediana_das_diferencas_h": 0.1375,
-  "pct_repos_agente_mais_rapido": 48.26923076923077,
-  "W": 61436.5,
-  "p_valor": 0.06637060950178895,
-  "r_bisserial": 0.09292041931197402
+  "teste": "Correlação de Spearman entre energia e tempo (exploratória)",
+  "n_celulas": 36,
+  "rho": 0.9863577863577865,
+  "p_valor": 3.152516288440929e-28,
+  "potencia_media_W_por_linguagem": {
+    "C": 39.53,
+    "JavaScript": 22.31,
+    "Python": 49.63,
+    "Rust": 40.75
+  }
 }
 
- {
-  "teste": "Mann-Whitney sem merges < 1 min (exploratória)",
-  "n_agente": 4991,
-  "n_humano": 4573,
-  "mediana_agente_h": 3.013333333333333,
-  "mediana_humano_h": 4.898055555555556,
-  "dif_medianas_h": -1.8847222222222224,
-  "IC95_dif_medianas_h": [
-    -2.577006944444444,
-    -1.2040277777777786
+Pressupostos: {
+  "independencia": "garantida pelo desenho: cada execução é independente e cada programa é um bloco",
+  "shapiro_energia_bruta_p": {
+    "C": 0.003740275702070301,
+    "Rust": 0.0006596013384314419,
+    "JavaScript": 0.009295774934341174,
+    "Python": 0.10558256026019608
+  },
+  "normalidade_bruta_rejeitada_em": [
+    "C",
+    "Rust",
+    "JavaScript"
   ],
-  "U": 10639855.0,
-  "p_valor": 1.0397562210573273e-08,
-  "alpha": 0.05,
-  "rejeita_H0": true,
-  "A_vargha_delaney": 0.4661728088473094,
-  "IC95_A": [
-    0.45523018625741507,
-    0.47773508935370784
-  ],
-  "magnitude": "desprezível",
-  "cliff_delta_equivalente": -0.06765438230538123,
-  "excluidos": 556
+  "shapiro_residuos_anova_log": {
+    "W": 0.9737234430320955,
+    "p_valor": 0.5355987723678461
+  },
+  "residuos_normais": true,
+  "dp_residuos_por_linguagem": {
+    "C": 0.1634848697644415,
+    "Rust": 0.22115885271041735,
+    "JavaScript": 0.30414267961136493,
+    "Python": 0.4867339881783142
+  },
+  "razao_smax_smin": 2.9772418015173443,
+  "homocedasticidade_ok": false
 }
 
-Arquivos salvos em resultados/ e figuras/.
+ANOVA em blocos (log10):
+                     fonte       SQ  gl      QM        F  p_valor
+0  Linguagem (tratamento)  16.0059   3  5.3353  39.5158   0.0000
+1        Programa (bloco)   7.4722   8  0.9340   6.9178   0.0001
+2                    Erro   3.2404  24  0.1350      NaN      NaN
+3                   Total  26.7185  35     NaN      NaN      NaN
+
+Arquivos salvos em dados/limpos/, resultados/ e figuras/.
