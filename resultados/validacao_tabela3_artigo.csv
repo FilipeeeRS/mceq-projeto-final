@@ -1,0 +1,13 @@
+programa,linguagem,energia_publicada_J,energia_csv_J,dif_energia_pct,tempo_publicado_ms,tempo_csv_ms,dif_tempo_pct
+binary-trees,C,39.8,40.27,1.17,1125,1123.0,-0.18
+binary-trees,Rust,49.07,48.96,-0.23,1263,1254.5,-0.67
+binary-trees,JavaScript,312.14,311.96,-0.06,21349,21339.7,-0.04
+binary-trees,Python,1793.46,1796.13,0.15,45003,44835.2,-0.37
+fannkuch-redux,C,215.92,217.78,0.86,6076,6080.9,0.08
+fannkuch-redux,Rust,238.3,238.43,0.05,6628,6650.1,0.33
+fannkuch-redux,JavaScript,413.9,413.98,0.02,33663,33667.8,0.01
+fannkuch-redux,Python,12784.09,12773.29,-0.08,279544,279851.0,0.11
+fasta,C,27.64,27.46,-0.66,973,932.9,-4.12
+fasta,Rust,26.15,26.16,0.05,931,917.4,-1.46
+fasta,JavaScript,64.84,64.08,-1.18,5098,5098.4,0.01
+fasta,Python,1061.41,1056.41,-0.47,74111,74029.0,-0.11

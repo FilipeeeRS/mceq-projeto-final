@@ -234,8 +234,8 @@
       "programas_em_que_A_gasta_menos": 8,
       "razao_B_sobre_A_media_geom": 10.724515244699024,
       "IC95_razao": [
-        2.9943305547264156,
-        38.41099876305755
+        2.994330554726416,
+        38.41099876305753
       ],
       "p_holm": 0.0234375,
       "diferem": true,
@@ -261,7 +261,7 @@
       "C": 0.003740275702070301,
       "Rust": 0.0006596013384314419,
       "JavaScript": 0.009295774934341174,
-      "Python": 0.10558256026019608
+      "Python": 0.10558256026019541
     },
     "normalidade_bruta_rejeitada_em": [
       "C",
@@ -332,14 +332,14 @@
       "linguagem": "Python",
       "n": 9,
       "media_J": 5769.511481391059,
-      "dp_J": 5824.230153457976,
-      "cv_pct": 100.94841083588109,
+      "dp_J": 5824.2301534579765,
+      "cv_pct": 100.94841083588112,
       "min_J": 46.8861083984375,
       "Q1_J": 1750.8572387695312,
       "mediana_J": 2225.210205078125,
-      "Q3_J": 9397.361694335936,
+      "Q3_J": 9397.361694335938,
       "max_J": 15448.012451171875,
-      "IQR_J": 7646.504455566404,
+      "IQR_J": 7646.504455566406,
       "n_outliers_1.5IQR": 0,
       "outliers": ""
     }
@@ -356,7 +356,62 @@
         "Python": 49.63,
         "Rust": 40.75
       }
+    },
+    {
+      "teste": "Sensibilidade: Friedman + Wilcoxon/Holm com núcleos + DRAM (exploratória)",
+      "execucoes_excluidas_core_negativo": 1,
+      "qui2": 23.133333333333326,
+      "p_valor": 3.787949653574587e-05,
+      "W_kendall": 0.8567901234567898,
+      "postos_medios": {
+        "C": 1.333,
+        "Rust": 1.778,
+        "JavaScript": 2.889,
+        "Python": 4.0
+      },
+      "pares": [
+        {
+          "par": "C x Rust",
+          "p_holm": 0.65234375,
+          "diferem": false,
+          "razao_B_sobre_A_media_geom": 1.0345393905714642
+        },
+        {
+          "par": "C x JavaScript",
+          "p_holm": 0.0234375,
+          "diferem": true,
+          "razao_B_sobre_A_media_geom": 3.2564436663620957
+        },
+        {
+          "par": "C x Python",
+          "p_holm": 0.0234375,
+          "diferem": true,
+          "razao_B_sobre_A_media_geom": 42.63425118965315
+        },
+        {
+          "par": "Rust x JavaScript",
+          "p_holm": 0.0234375,
+          "diferem": true,
+          "razao_B_sobre_A_media_geom": 3.147723224500214
+        },
+        {
+          "par": "Rust x Python",
+          "p_holm": 0.0234375,
+          "diferem": true,
+          "razao_B_sobre_A_media_geom": 41.21085342734279
+        },
+        {
+          "par": "JavaScript x Python",
+          "p_holm": 0.0234375,
+          "diferem": true,
+          "razao_B_sobre_A_media_geom": 13.092273522201472
+        }
+      ]
     }
   ],
-  "total_testes_realizados": 9
+  "validacao_tabela3": {
+    "max_dif_energia_pct": 1.18,
+    "max_dif_tempo_pct": 4.12
+  },
+  "total_testes_realizados": 16
 }

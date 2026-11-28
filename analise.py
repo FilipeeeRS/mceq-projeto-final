@@ -66,13 +66,17 @@ def baixar_base() -> None:
 def carregar() -> pd.DataFrame:
     partes = []
     for ling in LINGUAGENS:
-        df = pd.read_csv(DIR_BRUTOS / ARQUIVOS[ling], sep=";", header=None, names=COLUNAS)
+        df = pd.read_csv(DIR_BRUTOS / ARQUIVOS[ling], sep=";", header=None, names=COLUNAS,
+                         float_precision="round_trip")  # leitura exata dos decimais
         df["programa"] = df["programa"].str.strip()
         df["linguagem"] = ling
         partes.append(df)
     bruto = pd.concat(partes, ignore_index=True)
-    # VD: energia total medida = processador (PKG) + memória (DRAM), em joules
+    # VD: energia total medida = processador inteiro (PKG) + memória (DRAM), em joules.
+    # Atenção: o artigo original (Pereira et al., 2017) usa núcleos (core) + DRAM;
+    # essa definição é usada aqui só na validação e na análise de sensibilidade (E2).
     bruto["energia_j"] = bruto["pkg_j"] + bruto["dram_j"]
+    bruto["energia_artigo_j"] = bruto["core_j"] + bruto["dram_j"]
     return bruto
 
 
@@ -196,6 +200,43 @@ def exploratoria_tempo(df: pd.DataFrame) -> dict:
     return {"teste": "Correlação de Spearman entre energia e tempo (exploratória)",
             "n_celulas": int(len(cel)), "rho": float(rho.statistic), "p_valor": float(rho.pvalue),
             "potencia_media_W_por_linguagem": pot.round(2).to_dict()}
+
+
+# Tabela 3 de Pereira et al. (2017): energia (J) = núcleos + DRAM, e tempo (ms)
+TABELA3 = {("binary-trees", "C"): (39.80, 1125), ("binary-trees", "Rust"): (49.07, 1263),
+           ("binary-trees", "JavaScript"): (312.14, 21349), ("binary-trees", "Python"): (1793.46, 45003),
+           ("fannkuch-redux", "C"): (215.92, 6076), ("fannkuch-redux", "Rust"): (238.30, 6628),
+           ("fannkuch-redux", "JavaScript"): (413.90, 33663), ("fannkuch-redux", "Python"): (12784.09, 279544),
+           ("fasta", "C"): (27.64, 973), ("fasta", "Rust"): (26.15, 931),
+           ("fasta", "JavaScript"): (64.84, 5098), ("fasta", "Python"): (1061.41, 74111)}
+
+
+def validacao_tabela3(df: pd.DataFrame) -> pd.DataFrame:
+    """Confere os dados brutos contra os valores publicados no artigo original."""
+    ok = df[df["core_j"] > 0]
+    linhas = []
+    for (prog, ling), (e_pub, t_pub) in TABELA3.items():
+        c = ok[(ok["programa"] == prog) & (ok["linguagem"] == ling)]
+        e, t = c["energia_artigo_j"].median(), c["tempo_ms"].median()
+        linhas.append({"programa": prog, "linguagem": ling, "energia_publicada_J": e_pub,
+                       "energia_csv_J": round(e, 2), "dif_energia_pct": round(100 * (e - e_pub) / e_pub, 2),
+                       "tempo_publicado_ms": t_pub, "tempo_csv_ms": round(t, 1),
+                       "dif_tempo_pct": round(100 * (t - t_pub) / t_pub, 2)})
+    return pd.DataFrame(linhas)
+
+
+def exploratoria_sensibilidade(df: pd.DataFrame) -> dict:
+    """E2: repete o Friedman e o pós-teste com a VD do artigo original (núcleos + DRAM)."""
+    ok = df[df["core_j"] > 0]
+    m = ok.pivot_table(index="programa", columns="linguagem", values="energia_artigo_j", aggfunc="median")[LINGUAGENS]
+    fr = stats.friedmanchisquare(*[m[c] for c in LINGUAGENS])
+    pares = pos_teste(m)
+    return {"teste": "Sensibilidade: Friedman + Wilcoxon/Holm com núcleos + DRAM (exploratória)",
+            "execucoes_excluidas_core_negativo": int((df["core_j"] <= 0).sum()),
+            "qui2": float(fr.statistic), "p_valor": float(fr.pvalue),
+            "W_kendall": w_kendall(fr.statistic, *m.shape),
+            "postos_medios": m.rank(axis=1).mean().round(3).to_dict(),
+            "pares": pares[["par", "p_holm", "diferem", "razao_B_sobre_A_media_geom"]].to_dict(orient="records")}
 
 
 # ---------------------------------------------------------------------------
@@ -440,6 +481,11 @@ def main() -> None:
 
     e1 = exploratoria_tempo(df)
     print("\n", json.dumps(e1, indent=2, ensure_ascii=False))
+    validacao = validacao_tabela3(df)
+    validacao.to_csv(DIR_RES / "validacao_tabela3_artigo.csv", index=False)
+    print("\nValidação contra a Tabela 3 de Pereira et al. (2017):\n", validacao.to_string(index=False))
+    e2 = exploratoria_sensibilidade(df)
+    print("\n", json.dumps(e2, indent=2, ensure_ascii=False, default=str))
 
     figura(matriz)
 
@@ -464,8 +510,10 @@ def main() -> None:
            "teste_alternativo": anova,
            "pressupostos": press,
            "descritiva_classica": desc_cl.reset_index(names="linguagem").to_dict(orient="records"),
-           "exploratorias": [e1],
-           "total_testes_realizados": 1 + 1 + len(pares) + 1}
+           "exploratorias": [e1, e2],
+           "validacao_tabela3": {"max_dif_energia_pct": float(validacao["dif_energia_pct"].abs().max()),
+                                 "max_dif_tempo_pct": float(validacao["dif_tempo_pct"].abs().max())},
+           "total_testes_realizados": 1 + 1 + len(pares) + 1 + 1 + len(e2["pares"])}
     (DIR_RES / "resultados.json").write_text(
         json.dumps(out, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     print("\nArquivos salvos em dados/limpos/, resultados/ e figuras/.")

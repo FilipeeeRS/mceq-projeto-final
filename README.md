@@ -11,6 +11,7 @@ Nos mesmos programas do Computer Language Benchmarks Game, a energia consumida d
 - H0: Med(C) = Med(Rust) = Med(JavaScript) = Med(Python), dentro de cada programa.
 - H1 (bilateral): pelo menos um par de linguagens difere.
 - Desenho **em blocos**: cada programa é um bloco e é medido nas quatro linguagens.
+- VD: energia do processador inteiro (PKG) + memória (DRAM), em joules. O artigo original usa núcleos + DRAM; essa definição entra na validação e na análise de sensibilidade (E2).
 
 O plano completo, registrado antes da análise, está em [`PROTOCOLO.md`](PROTOCOLO.md).
 
@@ -21,6 +22,7 @@ O plano completo, registrado antes da análise, está em [`PROTOCOLO.md`](PROTOC
 - **Artigos de origem:** Pereira et al., SLE 2017 (doi:10.1145/3136014.3136031) e Science of Computer Programming 205, 2021 (doi:10.1016/j.scico.2021.102609)
 - **Licença:** MIT
 - **Data de acesso:** 26/11/2026
+- **Validação:** com a definição de energia do artigo original (núcleos + DRAM), as medianas dos CSVs reproduzem os 12 valores da Tabela 3 de Pereira et al. (2017) com diferença máxima de 1,2% na energia e 4,1% no tempo (`resultados/validacao_tabela3_artigo.csv`).
 - **Arquivos usados:** `C/C.csv`, `Rust/Rust.csv`, `JavaScript/JavaScript.csv`, `Python/Python.csv`. Os CSVs não têm cabeçalho; pelo código do medidor (`RAPL/main.c`), as colunas são: programa; energia do processador (PKG, J); energia dos núcleos (J); GPU (J); memória (DRAM, J); tempo (ms).
 
 O script clona a base em `dados/brutos/` (fora do controle de versão) e fixa o commit, então qualquer pessoa obtém os mesmos dados brutos.
@@ -72,6 +74,9 @@ Energia total (processador + memória), mediana das execuções válidas, em jou
 - **Pós-teste (Wilcoxon + Holm):** todos os pares diferem (p ajustado = 0,023, r bisserial ≥ 0,96 em módulo), exceto **C × Rust** (p = 0,43; Rust gasta menos em 3 dos 9 programas).
 - **Na unidade original (média geométrica, IC 95%):** Rust gasta 1,1 vez a energia de C (0,9 a 1,3); JavaScript, 4,2 vezes (2,3 a 7,5); Python, 45 vezes (15 a 136).
 - **E1 (análise exploratória):** energia e tempo têm correlação de Spearman ρ = 0,99 nas 36 células. A potência média fica entre 22 W (JavaScript) e 50 W (Python): a diferença de energia vem quase toda do tempo de execução.
+
+- **E2 (sensibilidade, exploratória):** com a definição de energia do artigo original (núcleos + DRAM), a conclusão não muda: Friedman χ²(3) = 23,13, p < 0,001, W = 0,86; C × Rust de novo sem diferença (p de Holm = 0,65).
+- **Total:** 16 testes (9 do plano e 7 da E2).
 
 **Leitura:** a energia difere muito entre as linguagens, com Python e JavaScript bem acima de C e Rust, mas a ordem é praticamente a ordem do tempo de execução. O resultado vale para essas implementações, nessa máquina (2017) e nesses programas.
 

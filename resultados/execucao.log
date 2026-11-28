@@ -87,7 +87,7 @@ Pós-teste (Wilcoxon + Holm):
 2           C x Python   0.0      0.0039      -1.0000                               9                     45.0656    [14.89971089107445, 136.3050628402416]  0.0234     True    grande
 3    Rust x JavaScript   1.0      0.0078      -0.9556                               8                      3.7949   [1.9270803052781564, 7.472905892834825]  0.0234     True    grande
 4        Rust x Python   0.0      0.0039      -1.0000                               9                     40.6979  [12.545840792883741, 132.02157085571926]  0.0234     True    grande
-5  JavaScript x Python   1.0      0.0078      -0.9556                               8                     10.7245   [2.9943305547264156, 38.41099876305755]  0.0234     True    grande
+5  JavaScript x Python   1.0      0.0078      -0.9556                               8                     10.7245    [2.994330554726416, 38.41099876305753]  0.0234     True    grande
 
  {
   "teste": "Correlação de Spearman entre energia e tempo (exploratória)",
@@ -102,13 +102,80 @@ Pós-teste (Wilcoxon + Holm):
   }
 }
 
+Validação contra a Tabela 3 de Pereira et al. (2017):
+       programa  linguagem  energia_publicada_J  energia_csv_J  dif_energia_pct  tempo_publicado_ms  tempo_csv_ms  dif_tempo_pct
+  binary-trees          C                39.80          40.27             1.17                1125        1123.0          -0.18
+  binary-trees       Rust                49.07          48.96            -0.23                1263        1254.5          -0.67
+  binary-trees JavaScript               312.14         311.96            -0.06               21349       21339.7          -0.04
+  binary-trees     Python              1793.46        1796.13             0.15               45003       44835.2          -0.37
+fannkuch-redux          C               215.92         217.78             0.86                6076        6080.9           0.08
+fannkuch-redux       Rust               238.30         238.43             0.05                6628        6650.1           0.33
+fannkuch-redux JavaScript               413.90         413.98             0.02               33663       33667.8           0.01
+fannkuch-redux     Python             12784.09       12773.29            -0.08              279544      279851.0           0.11
+         fasta          C                27.64          27.46            -0.66                 973         932.9          -4.12
+         fasta       Rust                26.15          26.16             0.05                 931         917.4          -1.46
+         fasta JavaScript                64.84          64.08            -1.18                5098        5098.4           0.01
+         fasta     Python              1061.41        1056.41            -0.47               74111       74029.0          -0.11
+
+ {
+  "teste": "Sensibilidade: Friedman + Wilcoxon/Holm com núcleos + DRAM (exploratória)",
+  "execucoes_excluidas_core_negativo": 1,
+  "qui2": 23.133333333333326,
+  "p_valor": 3.787949653574587e-05,
+  "W_kendall": 0.8567901234567898,
+  "postos_medios": {
+    "C": 1.333,
+    "Rust": 1.778,
+    "JavaScript": 2.889,
+    "Python": 4.0
+  },
+  "pares": [
+    {
+      "par": "C x Rust",
+      "p_holm": 0.65234375,
+      "diferem": false,
+      "razao_B_sobre_A_media_geom": 1.0345393905714642
+    },
+    {
+      "par": "C x JavaScript",
+      "p_holm": 0.0234375,
+      "diferem": true,
+      "razao_B_sobre_A_media_geom": 3.2564436663620957
+    },
+    {
+      "par": "C x Python",
+      "p_holm": 0.0234375,
+      "diferem": true,
+      "razao_B_sobre_A_media_geom": 42.63425118965315
+    },
+    {
+      "par": "Rust x JavaScript",
+      "p_holm": 0.0234375,
+      "diferem": true,
+      "razao_B_sobre_A_media_geom": 3.147723224500214
+    },
+    {
+      "par": "Rust x Python",
+      "p_holm": 0.0234375,
+      "diferem": true,
+      "razao_B_sobre_A_media_geom": 41.21085342734279
+    },
+    {
+      "par": "JavaScript x Python",
+      "p_holm": 0.0234375,
+      "diferem": true,
+      "razao_B_sobre_A_media_geom": 13.092273522201472
+    }
+  ]
+}
+
 Pressupostos: {
   "independencia": "garantida pelo desenho: cada execução é independente e cada programa é um bloco",
   "shapiro_energia_bruta_p": {
     "C": 0.003740275702070301,
     "Rust": 0.0006596013384314419,
     "JavaScript": 0.009295774934341174,
-    "Python": 0.10558256026019608
+    "Python": 0.10558256026019541
   },
   "normalidade_bruta_rejeitada_em": [
     "C",
