@@ -4,7 +4,7 @@ Consumo de energia de C, JavaScript, Python e Rust nos mesmos programas.
 
 Base: Energy-Languages (Pereira et al., 2017; 2021), repositório público
 https://github.com/greensoftwarelab/Energy-Languages, licença MIT,
-commit fixo 1356528 (27/02/2022).
+commit fixo 1356528173d6bb07fb2512037c0ed8e2279ce440 (27/02/2022).
 
 Uso (Colab ou local):
     pip install -r requirements.txt
@@ -37,7 +37,7 @@ from scipy import stats
 # Parâmetros fixados no protocolo (antes da análise)
 # ---------------------------------------------------------------------------
 REPO_URL = "https://github.com/greensoftwarelab/Energy-Languages.git"
-COMMIT = "1356528"
+COMMIT = "1356528173d6bb07fb2512037c0ed8e2279ce440"   # hash completo do commit fixo
 LINGUAGENS = ["C", "Rust", "JavaScript", "Python"]          # ordem fixa (também das cores)
 ARQUIVOS = {"C": "C/C.csv", "Rust": "Rust/Rust.csv",
             "JavaScript": "JavaScript/JavaScript.csv", "Python": "Python/Python.csv"}
@@ -72,6 +72,9 @@ def carregar() -> pd.DataFrame:
         df["linguagem"] = ling
         partes.append(df)
     bruto = pd.concat(partes, ignore_index=True)
+    num = bruto[COLUNAS[1:]]
+    assert num.notna().all().all(), "há valores ausentes ou não numéricos nos CSVs"
+    assert np.isfinite(num.to_numpy()).all(), "há valores infinitos nos CSVs"
     # VD: energia total medida = processador inteiro (PKG) + memória (DRAM), em joules.
     # Atenção: o artigo original (Pereira et al., 2017) usa núcleos (core) + DRAM;
     # essa definição é usada aqui só na validação e na análise de sensibilidade (E2).
@@ -91,6 +94,7 @@ def limpar(bruto: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     #     acontece quando o contador do processador estoura durante a execução)
     invalida = (bruto["pkg_j"] <= 0) | (bruto["dram_j"] < 0) | (bruto["tempo_ms"] <= 0)
     log["R1_excluidas"] = bruto.loc[invalida, ["linguagem", "programa"]].value_counts().reset_index().to_dict(orient="records")
+    log["R1_execucoes_excluidas"] = int(invalida.sum())
     df = bruto[~invalida].copy()
 
     # R2: manter só programas medidos nas quatro linguagens (blocos completos)
@@ -106,7 +110,7 @@ def limpar(bruto: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
 
     # Valor de cada célula (programa x linguagem) = mediana das execuções válidas
     matriz = df.pivot_table(index="programa", columns="linguagem", values="energia_j", aggfunc="median")[LINGUAGENS]
-    matriz.round(3).to_csv(DIR_LIMPOS / "matriz_energia.csv")
+    matriz.to_csv(DIR_LIMPOS / "matriz_energia.csv")   # precisão total; arredondar só na apresentação
     print("\nLimpeza:", json.dumps(log, indent=2, ensure_ascii=False))
     return df, matriz, log
 
@@ -175,7 +179,7 @@ def teste_principal(matriz: pd.DataFrame) -> dict:
 def pos_teste(matriz: pd.DataFrame) -> pd.DataFrame:
     linhas = []
     for a, b in combinations(LINGUAGENS, 2):
-        w = stats.wilcoxon(matriz[a], matriz[b], alternative="two-sided")
+        w = stats.wilcoxon(matriz[a], matriz[b], alternative="two-sided", method="exact")
         lr = np.log(matriz[b] / matriz[a])                 # log da razão em cada bloco
         razao = float(np.exp(lr.mean()))
         meia = stats.t.ppf(0.975, len(lr) - 1) * lr.std(ddof=1) / np.sqrt(len(lr))
@@ -196,10 +200,10 @@ def exploratoria_tempo(df: pd.DataFrame) -> dict:
     """E1: a linguagem mais rápida é a que gasta menos energia? (fora do teste confirmatório)"""
     cel = df.groupby(["linguagem", "programa"])[["energia_j", "tempo_ms"]].median()
     rho = stats.spearmanr(cel["energia_j"], cel["tempo_ms"])
-    pot = (cel["energia_j"] / (cel["tempo_ms"] / 1000)).groupby("linguagem").median()
+    pot = (cel["energia_j"] / (cel["tempo_ms"] / 1000)).groupby("linguagem").median()  # mediana, por linguagem, de (mediana de energia / mediana de tempo) de cada programa
     return {"teste": "Correlação de Spearman entre energia e tempo (exploratória)",
             "n_celulas": int(len(cel)), "rho": float(rho.statistic), "p_valor": float(rho.pvalue),
-            "potencia_media_W_por_linguagem": pot.round(2).to_dict()}
+            "potencia_mediana_W_por_linguagem": pot.round(2).to_dict()}
 
 
 # Tabela 3 de Pereira et al. (2017): energia (J) = núcleos + DRAM, e tempo (ms)
@@ -429,7 +433,7 @@ def relatorio(log, desc_cl, press, principal, anova, tab_anova, pares, e1) -> st
     bruto = ", ".join(f"{l}: {fmt_p(p)}" for l, p in press["shapiro_energia_bruta_p"].items())
     L.append(f"| Normalidade da energia bruta | Shapiro-Wilk por linguagem | {bruto} |")
     sr = press["shapiro_residuos_anova_log"]
-    L.append(f"| Normalidade dos resíduos (ANOVA log) | Shapiro-Wilk nos 36 resíduos | W = {num(sr['W'], 3)}, {fmt_p(sr['p_valor'])}: {'atendida' if press['residuos_normais'] else 'violada'} |")
+    L.append(f"| Normalidade dos resíduos (ANOVA log) | Shapiro-Wilk nos 36 resíduos | W = {num(sr['W'], 3)}, {fmt_p(sr['p_valor'])}: {'normalidade não rejeitada' if press['residuos_normais'] else 'normalidade rejeitada'} |")
     L.append(f"| Homocedasticidade (resíduos) | s_max < 2 × s_min | razão = {num(press['razao_smax_smin'])}: {'atendida' if press['homocedasticidade_ok'] else 'violada'} |")
     L.append("")
     L.append(f"**Teste principal (Friedman):** χ²({principal['gl']}) = {num(principal['qui2'])}, {fmt_p(principal['p_valor'])} ⇒ "
@@ -453,12 +457,17 @@ def relatorio(log, desc_cl, press, principal, anova, tab_anova, pares, e1) -> st
                  f"{num(r['r_bisserial'])} ({r['magnitude']}) | {num(r['razao_B_sobre_A_media_geom'])} | [{num(ic[0])}; {num(ic[1])}] |")
     L.append("")
     L.append("## Passo 6: relato na unidade original\n")
-    L.append("- As linguagens diferem em energia (Friedman e ANOVA em blocos concordam). Todos os pares diferem, exceto C × Rust, cujo IC da razão inclui 1.")
+    nao_dif = [r["par"] for _, r in pares.iterrows() if not r["diferem"]]
+    concordam = anova["rejeita_H0"] == principal["rejeita_H0"]
+    L.append(f"- Decisão (Friedman): {'rejeita-se H0' if principal['rejeita_H0'] else 'não se rejeita H0'}; "
+             f"ANOVA em blocos {'aponta na mesma direção' if concordam else 'discorda'}. "
+             + (f"Pares sem diferença significativa após Holm: {', '.join(nao_dif)} (não significa equivalência)." if nao_dif
+                else "Todos os pares diferem após Holm."))
     rz = {r["par"]: r for _, r in pares.iterrows()}
     L.append(f"- Para resolver o mesmo programa, JavaScript gasta em média {num(rz['C x JavaScript']['razao_B_sobre_A_media_geom'], 1)} vezes e Python "
              f"{num(rz['C x Python']['razao_B_sobre_A_media_geom'], 1)} vezes a energia de C.")
-    L.append(f"- Análise exploratória (fora do teste confirmatório): energia × tempo, Spearman ρ = {num(e1['rho'])} ({fmt_p(e1['p_valor'])}, n = {e1['n_celulas']}).")
-    L.append(f"\nLimpeza: {log['execucoes_brutas']} execuções brutas, {len(log['R1_excluidas'])} leituras inválidas excluídas (R1), programas excluídos pela R2: {', '.join(log['R2_programas_excluidos'])}; {log['execucoes_validas']} execuções válidas.")
+    L.append(f"- Análise exploratória (fora do teste confirmatório): energia × tempo, Spearman ρ = {num(e1['rho'])} (n = {e1['n_celulas']} células em 9 blocos; valor descritivo, não prova causa).")
+    L.append(f"\nLimpeza: {log['execucoes_brutas']} execuções brutas, {log['R1_execucoes_excluidas']} leituras inválidas excluídas (R1), programas excluídos pela R2: {', '.join(log['R2_programas_excluidos'])}; {log['execucoes_validas']} execuções válidas.")
     return "\n".join(L) + "\n"
 
 
@@ -502,8 +511,11 @@ def main() -> None:
     rel = relatorio(log, desc_cl, press, principal, anova, tab_anova, pares, e1)
     (DIR_RES / "relatorio_estatistico.md").write_text(rel, encoding="utf-8")
 
-    out = {"base": f"{REPO_URL}@{COMMIT}", "limpeza": log,
-           "matriz_energia_J": matriz.round(3).to_dict(),
+    import platform, scipy, matplotlib as mpl
+    versoes = {"python": platform.python_version(), "pandas": pd.__version__, "numpy": np.__version__,
+               "scipy": scipy.__version__, "matplotlib": mpl.__version__}
+    out = {"base": f"{REPO_URL}@{COMMIT}", "versoes": versoes, "limpeza": log,
+           "matriz_energia_J": matriz.to_dict(),
            "descritiva": desc.reset_index(names="linguagem").to_dict(orient="records"),
            "principal": principal,
            "pos_teste": pares.to_dict(orient="records"),

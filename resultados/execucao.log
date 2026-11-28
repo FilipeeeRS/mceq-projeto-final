@@ -19,6 +19,7 @@ Limpeza: {
       "count": 1
     }
   ],
+  "R1_execucoes_excluidas": 2,
   "R2_programas_excluidos": [
     "pidigits",
     "thread-ring"
@@ -94,7 +95,7 @@ Pós-teste (Wilcoxon + Holm):
   "n_celulas": 36,
   "rho": 0.9863577863577865,
   "p_valor": 3.152516288440929e-28,
-  "potencia_media_W_por_linguagem": {
+  "potencia_mediana_W_por_linguagem": {
     "C": 39.53,
     "JavaScript": 22.31,
     "Python": 49.63,

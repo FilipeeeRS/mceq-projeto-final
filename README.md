@@ -18,7 +18,7 @@ O plano completo, registrado antes da análise, está em [`PROTOCOLO.md`](PROTOC
 ## Dados
 
 - **Base:** Energy-Languages, do Green Software Lab (Universidade do Minho / INESC TEC): https://github.com/greensoftwarelab/Energy-Languages
-- **Versão:** commit `1356528` (27/02/2022). Os CSVs de resultados foram adicionados em 28/08/2017 e não mudaram desde então: são as medições do artigo de 2017 (Intel Core i5-4460, Ubuntu 16.10).
+- **Versão:** commit `1356528173d6bb07fb2512037c0ed8e2279ce440` (27/02/2022). Os CSVs de resultados foram adicionados em 28/08/2017 e não mudaram desde então: são as medições do artigo de 2017 (Intel Core i5-4460, Ubuntu 16.10).
 - **Artigos de origem:** Pereira et al., SLE 2017 (doi:10.1145/3136014.3136031) e Science of Computer Programming 205, 2021 (doi:10.1016/j.scico.2021.102609)
 - **Licença:** MIT
 - **Data de acesso:** 26/11/2026
@@ -68,15 +68,15 @@ Energia total (processador + memória), mediana das execuções válidas, em jou
 
 - **Limpeza:** 500 execuções brutas; a R1 excluiu 2 leituras inválidas (Python, n-body e mandelbrot); a R2 excluiu pidigits (sem JavaScript) e thread-ring (só em C). Restaram 448 execuções em 9 programas.
 - **Descrição (Aula 05):** a média fica bem acima da mediana em todas as linguagens e o CV passa de 100%: a energia é muito assimétrica, porque os programas variam em ordens de grandeza. Por isso a comparação é feita dentro de cada bloco e em escala log.
-- **Pressupostos (Aula 08):** a energia bruta não é normal (Shapiro-Wilk p < 0,05 em C, Rust e JavaScript). Na ANOVA sobre log10, os resíduos são normais (W = 0,974, p = 0,536), mas a homocedasticidade falha (s_max/s_min = 2,98 > 2). Isso justifica o Friedman como teste principal.
+- **Pressupostos (Aula 08):** a energia bruta não é normal (Shapiro-Wilk p < 0,05 em C, Rust e JavaScript). Na ANOVA sobre log10, não se rejeitou a normalidade dos resíduos (W = 0,974, p = 0,536), mas a homocedasticidade falha (s_max/s_min = 2,98 > 2). Isso justifica o Friedman como teste principal.
 - **Teste confirmatório:** Friedman χ²(3) = 21,93, p < 0,001; W de Kendall = 0,81 (concordância forte entre os programas). Postos médios: C 1,33; Rust 1,78; JavaScript 3,00; Python 3,89.
-- **Teste alternativo:** ANOVA em blocos sobre log10(energia), F(3; 24) = 39,52, p < 0,001, η² parcial = 0,83. Concorda com o Friedman; serve só como confirmação, porque um pressuposto foi violado.
-- **Pós-teste (Wilcoxon + Holm):** todos os pares diferem (p ajustado = 0,023, r bisserial ≥ 0,96 em módulo), exceto **C × Rust** (p = 0,43; Rust gasta menos em 3 dos 9 programas).
+- **Teste alternativo:** ANOVA em blocos sobre log10(energia), F(3; 24) = 39,52, p < 0,001, η² parcial = 0,83. Aponta na mesma direção do Friedman, mas é só uma comparação complementar, porque a homocedasticidade foi violada.
+- **Pós-teste (Wilcoxon + Holm):** todos os pares diferem (p ajustado = 0,023, r bisserial ≥ 0,96 em módulo), exceto **C × Rust**, sem diferença significativa (p = 0,43; Rust gasta menos em 3 dos 9 programas). Isso não prova equivalência: o IC da razão vai de 0,9 a 1,3.
 - **Na unidade original (média geométrica, IC 95%):** Rust gasta 1,1 vez a energia de C (0,9 a 1,3); JavaScript, 4,2 vezes (2,3 a 7,5); Python, 45 vezes (15 a 136).
-- **E1 (análise exploratória):** energia e tempo têm correlação de Spearman ρ = 0,99 nas 36 células. A potência média fica entre 22 W (JavaScript) e 50 W (Python): a diferença de energia vem quase toda do tempo de execução.
+- **E1 (análise exploratória):** energia e tempo têm associação monotônica forte (Spearman ρ = 0,99 nas 36 células; valor descritivo, porque as células se agrupam em 9 blocos). A potência mediana varia pouco (22 W em JavaScript a 50 W em Python) perto da diferença de até 45 vezes na energia. É compatível com a energia acompanhar o tempo de execução, mas correlação não prova causa.
 
 - **E2 (sensibilidade, exploratória):** com a definição de energia do artigo original (núcleos + DRAM), a conclusão não muda: Friedman χ²(3) = 23,13, p < 0,001, W = 0,86; C × Rust de novo sem diferença (p de Holm = 0,65).
-- **Total:** 16 testes (9 do plano e 7 da E2).
+- **Total:** 16 testes de hipótese (9 do plano e 7 da E2), além de 5 testes de Shapiro-Wilk de diagnóstico.
 
 **Leitura:** a energia difere muito entre as linguagens, com Python e JavaScript bem acima de C e Rust, mas a ordem é praticamente a ordem do tempo de execução. O resultado vale para essas implementações, nessa máquina (2017) e nesses programas.
 

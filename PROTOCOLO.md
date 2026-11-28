@@ -1,6 +1,6 @@
 # Protocolo do Projeto Final (MCEQ 12576)
 
-Registrado antes da análise dos dados. Data do registro: 26/11/2026.
+**Cronologia (registrada com transparência):** em 26/11/2026, a equipe escolheu o tema e o desenho (4 linguagens, blocos por programa, Friedman, Wilcoxon + Holm) antes de qualquer teste; o script foi escrito com esse plano e executado no mesmo dia; este documento foi redigido logo depois dessa primeira execução, sem mudar o plano. Os complementos posteriores estão datados nos campos em que aparecem. O prazo de 03/11 sugerido no roteiro para o protocolo e para trocas de tema não foi cumprido.
 
 | Campo | Conteúdo |
 |---|---|
@@ -11,9 +11,9 @@ Registrado antes da análise dos dados. Data do registro: 26/11/2026.
 | **H1** | [ ] unilateral [X] bilateral. Med(i) ≠ Med(j) para pelo menos um par de linguagens i, j. |
 | **VI (fator) e níveis** | Linguagem: C, Rust, JavaScript, Python (k = 4). Java ficaria no lugar de uma delas, mas não tem resultados na base. |
 | **VD e unidade** | Energia total medida pelo RAPL = processador (PKG) + memória (DRAM), em joules, por execução do programa. |
-| **CONTROLE / MODERADORA** | Controle: mesma máquina, mesmas entradas e mesmo programa para todas as linguagens (desenho da base). Bloco: programa do benchmark. Moderadora: não há. |
+| **CONTROLE / MODERADORA** | Controle: mesma máquina, mesmas entradas e mesmo programa para todas as linguagens (desenho da base). Bloco: programa do benchmark. Moderadora: não investigada (a interação linguagem × programa não foi modelada). |
 | **O QUE MUDOU EM RELAÇÃO À FICHA** | O tema mudou: a Ficha tratava de IA generativa e tempo de revisão de código. A base pública encontrada para esse tema (AIDev) é observacional e não registra nem o uso de assistente de IA pelos humanos nem o tempo de revisão dos PRs humanos, o que exigiria trocar a VI e a VD da ficha. A equipe optou por um tema com dados de experimento publicado (preferidos na Seção 3.1 do roteiro), em que o desenho em blocos se aplica diretamente. A VI passou a ser a linguagem e a VD a energia em joules. A troca foi feita depois do prazo de 03/11 sugerido no roteiro. |
-| **BASE ESCOLHIDA** | Energy-Languages (Pereira et al., 2017; 2021), https://github.com/greensoftwarelab/Energy-Languages, commit 1356528 (27/02/2022). Arquivos C/C.csv, Rust/Rust.csv, JavaScript/JavaScript.csv e Python/Python.csv. Licença MIT. Data de acesso: 26/11/2026. |
+| **BASE ESCOLHIDA** | Energy-Languages (Pereira et al., 2017; 2021), https://github.com/greensoftwarelab/Energy-Languages, commit 1356528173d6bb07fb2512037c0ed8e2279ce440 (27/02/2022). Arquivos C/C.csv, Rust/Rust.csv, JavaScript/JavaScript.csv e Python/Python.csv. Licença MIT. Data de acesso: 26/11/2026. |
 | **JUSTIFICATIVA DA BASE** | Proveniência: grupo Green Software Lab (Universidade do Minho / INESC TEC), com dois artigos revisados por pares. Documentação: README e código do medidor (RAPL/main.c), que define as colunas. Licença: MIT. Tamanho: 10 execuções por programa e linguagem. Variáveis: VI e VD existem diretamente. Medição: contadores RAPL do processador Intel Core i5-4460, na mesma máquina, em 2017 (Pereira et al., 2017, Seção 2). |
 | **TIPO DE ESTUDO** | [X] experimento publicado [ ] observacional. As medições vêm de um experimento controlado feito pelos autores; nós reanalisamos os dados. |
 | **DESENHO** | [ ] 2 grupos independentes [ ] pareado [X] blocos [X] k tratamentos. Cada programa é um bloco e recebe as quatro linguagens. |

@@ -1,5 +1,12 @@
 {
-  "base": "https://github.com/greensoftwarelab/Energy-Languages.git@1356528",
+  "base": "https://github.com/greensoftwarelab/Energy-Languages.git@1356528173d6bb07fb2512037c0ed8e2279ce440",
+  "versoes": {
+    "python": "3.13.18",
+    "pandas": "3.0.5",
+    "numpy": "2.5.3",
+    "scipy": "1.18.1",
+    "matplotlib": "3.11.2"
+  },
   "limpeza": {
     "execucoes_brutas": 500,
     "brutas_por_linguagem": {
@@ -20,6 +27,7 @@
         "count": 1
       }
     ],
+    "R1_execucoes_excluidas": 2,
     "R2_programas_excluidos": [
       "pidigits",
       "thread-ring"
@@ -43,48 +51,48 @@
   },
   "matriz_energia_J": {
     "C": {
-      "binary-trees": 51.142,
-      "fannkuch-redux": 273.966,
-      "fasta": 35.63,
-      "k-nucleotide": 117.044,
-      "mandelbrot": 45.139,
-      "n-body": 84.93,
-      "regex-redux": 32.615,
-      "reverse-complement": 8.831,
-      "spectral-norm": 24.902
+      "binary-trees": 51.141876220703125,
+      "fannkuch-redux": 273.96551513671875,
+      "fasta": 35.629547119140625,
+      "k-nucleotide": 117.04364013671875,
+      "mandelbrot": 45.138641357421875,
+      "n-body": 84.92990112304688,
+      "regex-redux": 32.61529541015625,
+      "reverse-complement": 8.83135986328125,
+      "spectral-norm": 24.902496337890625
     },
     "Rust": {
-      "binary-trees": 60.865,
-      "fannkuch-redux": 299.152,
-      "fasta": 34.785,
-      "k-nucleotide": 95.711,
-      "mandelbrot": 51.212,
-      "n-body": 70.039,
-      "regex-redux": 62.4,
-      "reverse-complement": 9.672,
-      "spectral-norm": 30.644
+      "binary-trees": 60.865234375,
+      "fannkuch-redux": 299.1521301269531,
+      "fasta": 34.785003662109375,
+      "k-nucleotide": 95.71102905273438,
+      "mandelbrot": 51.211822509765625,
+      "n-body": 70.03860473632812,
+      "regex-redux": 62.40045166015625,
+      "reverse-complement": 9.67218017578125,
+      "spectral-norm": 30.644287109375
     },
     "JavaScript": {
-      "binary-trees": 528.886,
-      "fannkuch-redux": 736.125,
-      "fasta": 113.757,
-      "k-nucleotide": 1446.032,
-      "mandelbrot": 307.24,
-      "n-body": 142.592,
-      "regex-redux": 46.168,
-      "reverse-complement": 51.461,
-      "spectral-norm": 98.463
+      "binary-trees": 528.8855590820312,
+      "fannkuch-redux": 736.1250305175781,
+      "fasta": 113.7572021484375,
+      "k-nucleotide": 1446.03173828125,
+      "mandelbrot": 307.2397766113281,
+      "n-body": 142.591552734375,
+      "regex-redux": 46.1678466796875,
+      "reverse-complement": 51.46142578125,
+      "spectral-norm": 98.46322631835938
     },
     "Python": {
-      "binary-trees": 2225.21,
-      "fannkuch-redux": 15448.012,
-      "fasta": 1750.857,
-      "k-nucleotide": 1973.664,
-      "mandelbrot": 9397.362,
-      "n-body": 13131.941,
-      "regex-redux": 232.167,
-      "reverse-complement": 46.886,
-      "spectral-norm": 7719.504
+      "binary-trees": 2225.210205078125,
+      "fannkuch-redux": 15448.012451171875,
+      "fasta": 1750.8572387695312,
+      "k-nucleotide": 1973.6643371582031,
+      "mandelbrot": 9397.361694335938,
+      "n-body": 13131.940979003906,
+      "regex-redux": 232.16656494140625,
+      "reverse-complement": 46.8861083984375,
+      "spectral-norm": 7719.503753662109
     }
   },
   "descritiva": [
@@ -350,7 +358,7 @@
       "n_celulas": 36,
       "rho": 0.9863577863577865,
       "p_valor": 3.152516288440929e-28,
-      "potencia_media_W_por_linguagem": {
+      "potencia_mediana_W_por_linguagem": {
         "C": 39.53,
         "JavaScript": 22.31,
         "Python": 49.63,

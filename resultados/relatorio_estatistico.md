@@ -28,7 +28,7 @@ A média fica bem acima da mediana em todas as linguagens e o CV passa de 100%: 
 |---|---|---|
 | Independência | Pelo desenho | garantida pelo desenho: cada execução é independente e cada programa é um bloco |
 | Normalidade da energia bruta | Shapiro-Wilk por linguagem | C: p = 0,004, Rust: p < 0,001, JavaScript: p = 0,009, Python: p = 0,106 |
-| Normalidade dos resíduos (ANOVA log) | Shapiro-Wilk nos 36 resíduos | W = 0,974, p = 0,536: atendida |
+| Normalidade dos resíduos (ANOVA log) | Shapiro-Wilk nos 36 resíduos | W = 0,974, p = 0,536: normalidade não rejeitada |
 | Homocedasticidade (resíduos) | s_max < 2 × s_min | razão = 2,98: violada |
 
 **Teste principal (Friedman):** χ²(3) = 21,93, p < 0,001 ⇒ rejeita-se H0. W de Kendall = 0,81 (concordância forte entre os programas). Postos médios: C 1,33; Rust 1,78; JavaScript 3,00; Python 3,89.
@@ -57,8 +57,8 @@ F(3; 24) = 39,52, p < 0,001; η² parcial = 0,83. Os dois testes concordam. Como
 
 ## Passo 6: relato na unidade original
 
-- As linguagens diferem em energia (Friedman e ANOVA em blocos concordam). Todos os pares diferem, exceto C × Rust, cujo IC da razão inclui 1.
+- Decisão (Friedman): rejeita-se H0; ANOVA em blocos aponta na mesma direção. Pares sem diferença significativa após Holm: C x Rust (não significa equivalência).
 - Para resolver o mesmo programa, JavaScript gasta em média 4,2 vezes e Python 45,1 vezes a energia de C.
-- Análise exploratória (fora do teste confirmatório): energia × tempo, Spearman ρ = 0,99 (p < 0,001, n = 36).
+- Análise exploratória (fora do teste confirmatório): energia × tempo, Spearman ρ = 0,99 (n = 36 células em 9 blocos; valor descritivo, não prova causa).
 
 Limpeza: 500 execuções brutas, 2 leituras inválidas excluídas (R1), programas excluídos pela R2: pidigits, thread-ring; 448 execuções válidas.
