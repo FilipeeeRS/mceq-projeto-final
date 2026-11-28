@@ -4,7 +4,7 @@ Registrado antes da análise dos dados. Data do registro: 26/11/2026.
 
 | Campo | Conteúdo |
 |---|---|
-| **EQUIPE / MEMBROS** | William Kenzo Nakao; Filipe Ribeiro Simões; [membro 3]; [membro 4] |
+| **EQUIPE / MEMBROS** | William Kenzo Nakao; Filipe Ribeiro Simões |
 | **PROBLEMA (lacuna)** | O artigo de Pereira et al. ranqueia linguagens pela energia consumida, mas apresenta médias normalizadas sem teste de hipótese, e um estudo posterior (van Kempen et al.) argumenta que a energia depende só do tempo de execução. Não sabemos se, com os dados brutos e um teste em blocos, a diferença de energia entre linguagens populares se sustenta e o quanto ela acompanha o tempo. |
 | **PERGUNTA DE PESQUISA** | Nos mesmos programas do Computer Language Benchmarks Game, a energia consumida difere entre C, Rust, JavaScript e Python? |
 | **H0** | Med(C) = Med(Rust) = Med(JavaScript) = Med(Python): as quatro linguagens têm a mesma distribuição de energia dentro de cada programa (nenhuma tende a ocupar postos mais baixos). |
