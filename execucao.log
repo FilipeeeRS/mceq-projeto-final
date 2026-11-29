@@ -81,6 +81,8 @@ Teste principal: {
   }
 }
 
+Friedman por permutação: p = 0.000010 (100000 permutações, semente 2026)
+
 Pós-teste (Wilcoxon + Holm):
                     par     W  p_original  r_bisserial  programas_em_que_A_gasta_menos  razao_B_sobre_A_media_geom                                IC95_razao  p_holm  diferem magnitude
 0             C x Rust  15.0      0.4258      -0.3333                               6                      1.1073  [0.9118213200114004, 1.3447310052186507]  0.4258    False     médio
@@ -94,7 +96,7 @@ Pós-teste (Wilcoxon + Holm):
   "teste": "Correlação de Spearman entre energia e tempo (exploratória)",
   "n_celulas": 36,
   "rho": 0.9863577863577865,
-  "p_valor": 3.152516288440929e-28,
+  "nota": "valor descritivo: as 36 células se agrupam em 9 blocos, então o p-valor convencional não é relatado",
   "potencia_mediana_W_por_linguagem": {
     "C": 39.53,
     "JavaScript": 22.31,
@@ -117,6 +119,59 @@ fannkuch-redux     Python             12784.09       12773.29            -0.08  
          fasta       Rust                26.15          26.16             0.05                 931         917.4          -1.46
          fasta JavaScript                64.84          64.08            -1.18                5098        5098.4           0.01
          fasta     Python              1061.41        1056.41            -0.47               74111       74029.0          -0.11
+
+E3 - teste dos sinais + Holm:
+                 par  n_sem_empate  a_gasta_mais  p_original   p_holm  diferem
+           C x Rust             9             3    0.507812 0.507812    False
+     C x JavaScript             9             0    0.003906 0.023438     True
+         C x Python             9             0    0.003906 0.023438     True
+  Rust x JavaScript             9             1    0.039062 0.117188    False
+      Rust x Python             9             0    0.003906 0.023438     True
+JavaScript x Python             9             1    0.039062 0.117188    False
+
+Checagem de estouro do RAPL: {
+  "periodo_contador_J": 262144.0,
+  "leituras": [
+    {
+      "linguagem": "Python",
+      "programa": "n-body",
+      "contador": "pkg_j",
+      "lido_J": -250468.2241821289,
+      "corrigido_J": 11675.775817871094,
+      "mediana_celula_J": 11779.833374023438,
+      "dif_pct": -0.8833533790198467
+    },
+    {
+      "linguagem": "Python",
+      "programa": "n-body",
+      "contador": "core_j",
+      "lido_J": -255667.06463623047,
+      "corrigido_J": 6476.935363769531,
+      "mediana_celula_J": 6530.951965332031,
+      "dif_pct": -0.827086186657533
+    },
+    {
+      "linguagem": "Python",
+      "programa": "mandelbrot",
+      "contador": "pkg_j",
+      "lido_J": -253458.53985595703,
+      "corrigido_J": 8685.460144042969,
+      "mediana_celula_J": 9003.674011230469,
+      "dif_pct": -3.53426686473306
+    },
+    {
+      "linguagem": "Python",
+      "programa": "fasta",
+      "contador": "core_j",
+      "lido_J": -261231.76220703125,
+      "corrigido_J": 912.23779296875,
+      "mediana_celula_J": 877.3995971679688,
+      "dif_pct": 3.9706190786080064
+    }
+  ],
+  "max_energia_execucao_valida_J": 15055.126159667969,
+  "conclusao": "como nenhuma execução válida chega perto do período, cada execução estoura no máximo uma vez, e um estouro único sempre produz leitura negativa; as leituras positivas não são afetadas por estouro. Outros erros do medidor (bits reservados, aritmética) não podem ser descartados com estes dados."
+}
 
  {
   "teste": "Sensibilidade: Friedman + Wilcoxon/Holm com núcleos + DRAM (exploratória)",
@@ -171,7 +226,7 @@ fannkuch-redux     Python             12784.09       12773.29            -0.08  
 }
 
 Pressupostos: {
-  "independencia": "garantida pelo desenho: cada execução é independente e cada programa é um bloco",
+  "independencia": "pressuposto (não demonstrado): blocos e execuções tratados como independentes; mesma máquina e mesma base",
   "shapiro_energia_bruta_p": {
     "C": 0.003740275702070301,
     "Rust": 0.0006596013384314419,
@@ -187,7 +242,7 @@ Pressupostos: {
     "W": 0.9737234430320955,
     "p_valor": 0.5355987723678461
   },
-  "residuos_normais": true,
+  "normalidade_nao_rejeitada": true,
   "dp_residuos_por_linguagem": {
     "C": 0.1634848697644415,
     "Rust": 0.22115885271041735,

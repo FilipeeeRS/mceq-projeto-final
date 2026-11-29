@@ -26,12 +26,12 @@ A média fica bem acima da mediana em todas as linguagens e o CV passa de 100%: 
 
 | Pressuposto | Como verificar | Resultado |
 |---|---|---|
-| Independência | Pelo desenho | garantida pelo desenho: cada execução é independente e cada programa é um bloco |
+| Independência | Pressuposto | pressuposto (não demonstrado): blocos e execuções tratados como independentes; mesma máquina e mesma base |
 | Normalidade da energia bruta | Shapiro-Wilk por linguagem | C: p = 0,004, Rust: p < 0,001, JavaScript: p = 0,009, Python: p = 0,106 |
 | Normalidade dos resíduos (ANOVA log) | Shapiro-Wilk nos 36 resíduos | W = 0,974, p = 0,536: normalidade não rejeitada |
 | Homocedasticidade (resíduos) | s_max < 2 × s_min | razão = 2,98: violada |
 
-**Teste principal (Friedman):** χ²(3) = 21,93, p < 0,001 ⇒ rejeita-se H0. W de Kendall = 0,81 (concordância forte entre os programas). Postos médios: C 1,33; Rust 1,78; JavaScript 3,00; Python 3,89.
+**Teste principal (Friedman):** χ²(3) = 21,93, p < 0,001 ⇒ rejeita-se H0. W de Kendall = 0,81 (concordância forte entre os programas). Postos médios: C 1,33; Rust 1,78; JavaScript 3,00; Python 3,89. Por permutação dos postos dentro dos blocos (100.000 permutações, semente 2026): p = 0,000010 (confirma a aproximação qui-quadrado).
 
 **Teste alternativo (ANOVA em blocos, log10):**
 

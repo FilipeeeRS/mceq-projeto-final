@@ -156,7 +156,59 @@
       "Rust": 1.778,
       "JavaScript": 3.0,
       "Python": 3.889
-    }
+    },
+    "p_permutacao": 9.99990000099999e-06
+  },
+  "principal_permutacao": {
+    "metodo": "permutação dos postos dentro de cada bloco",
+    "n_permutacoes": 100000,
+    "semente": 2026,
+    "qui2_observado": 21.933333333333337,
+    "p_valor": 9.99990000099999e-06,
+    "formula_p": "(número de permutações com qui2 >= observado + 1) / (N + 1)"
+  },
+  "checagem_estouro_rapl": {
+    "periodo_contador_J": 262144.0,
+    "leituras": [
+      {
+        "linguagem": "Python",
+        "programa": "n-body",
+        "contador": "pkg_j",
+        "lido_J": -250468.2241821289,
+        "corrigido_J": 11675.775817871094,
+        "mediana_celula_J": 11779.833374023438,
+        "dif_pct": -0.8833533790198467
+      },
+      {
+        "linguagem": "Python",
+        "programa": "n-body",
+        "contador": "core_j",
+        "lido_J": -255667.06463623047,
+        "corrigido_J": 6476.935363769531,
+        "mediana_celula_J": 6530.951965332031,
+        "dif_pct": -0.827086186657533
+      },
+      {
+        "linguagem": "Python",
+        "programa": "mandelbrot",
+        "contador": "pkg_j",
+        "lido_J": -253458.53985595703,
+        "corrigido_J": 8685.460144042969,
+        "mediana_celula_J": 9003.674011230469,
+        "dif_pct": -3.53426686473306
+      },
+      {
+        "linguagem": "Python",
+        "programa": "fasta",
+        "contador": "core_j",
+        "lido_J": -261231.76220703125,
+        "corrigido_J": 912.23779296875,
+        "mediana_celula_J": 877.3995971679688,
+        "dif_pct": 3.9706190786080064
+      }
+    ],
+    "max_energia_execucao_valida_J": 15055.126159667969,
+    "conclusao": "como nenhuma execução válida chega perto do período, cada execução estoura no máximo uma vez, e um estouro único sempre produz leitura negativa; as leituras positivas não são afetadas por estouro. Outros erros do medidor (bits reservados, aritmética) não podem ser descartados com estes dados."
   },
   "pos_teste": [
     {
@@ -264,7 +316,7 @@
     "p_blocos": 0.00010024619309088748
   },
   "pressupostos": {
-    "independencia": "garantida pelo desenho: cada execução é independente e cada programa é um bloco",
+    "independencia": "pressuposto (não demonstrado): blocos e execuções tratados como independentes; mesma máquina e mesma base",
     "shapiro_energia_bruta_p": {
       "C": 0.003740275702070301,
       "Rust": 0.0006596013384314419,
@@ -280,7 +332,7 @@
       "W": 0.9737234430320955,
       "p_valor": 0.5355987723678461
     },
-    "residuos_normais": true,
+    "normalidade_nao_rejeitada": true,
     "dp_residuos_por_linguagem": {
       "C": 0.1634848697644415,
       "Rust": 0.22115885271041735,
@@ -357,7 +409,7 @@
       "teste": "Correlação de Spearman entre energia e tempo (exploratória)",
       "n_celulas": 36,
       "rho": 0.9863577863577865,
-      "p_valor": 3.152516288440929e-28,
+      "nota": "valor descritivo: as 36 células se agrupam em 9 blocos, então o p-valor convencional não é relatado",
       "potencia_mediana_W_por_linguagem": {
         "C": 39.53,
         "JavaScript": 22.31,
@@ -415,11 +467,65 @@
           "razao_B_sobre_A_media_geom": 13.092273522201472
         }
       ]
+    },
+    {
+      "teste": "E3: teste dos sinais + Holm (sensibilidade do pós-teste)",
+      "pares": [
+        {
+          "par": "C x Rust",
+          "n_sem_empate": 9,
+          "a_gasta_mais": 3,
+          "p_original": 0.5078125,
+          "p_holm": 0.5078125,
+          "diferem": false
+        },
+        {
+          "par": "C x JavaScript",
+          "n_sem_empate": 9,
+          "a_gasta_mais": 0,
+          "p_original": 0.00390625,
+          "p_holm": 0.0234375,
+          "diferem": true
+        },
+        {
+          "par": "C x Python",
+          "n_sem_empate": 9,
+          "a_gasta_mais": 0,
+          "p_original": 0.00390625,
+          "p_holm": 0.0234375,
+          "diferem": true
+        },
+        {
+          "par": "Rust x JavaScript",
+          "n_sem_empate": 9,
+          "a_gasta_mais": 1,
+          "p_original": 0.0390625,
+          "p_holm": 0.1171875,
+          "diferem": false
+        },
+        {
+          "par": "Rust x Python",
+          "n_sem_empate": 9,
+          "a_gasta_mais": 0,
+          "p_original": 0.00390625,
+          "p_holm": 0.0234375,
+          "diferem": true
+        },
+        {
+          "par": "JavaScript x Python",
+          "n_sem_empate": 9,
+          "a_gasta_mais": 1,
+          "p_original": 0.0390625,
+          "p_holm": 0.1171875,
+          "diferem": false
+        }
+      ]
     }
   ],
   "validacao_tabela3": {
     "max_dif_energia_pct": 1.18,
     "max_dif_tempo_pct": 4.12
   },
-  "total_testes_realizados": 16
+  "total_testes_de_hipotese": 21,
+  "nota_testes": "E1 é descritiva (sem p); a permutação é outro cálculo do p do mesmo Friedman; 5 Shapiro-Wilk são diagnósticos"
 }

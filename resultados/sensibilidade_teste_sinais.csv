@@ -1,0 +1,7 @@
+par,n_sem_empate,a_gasta_mais,p_original,p_holm,diferem
+C x Rust,9,3,0.5078125,0.5078125,False
+C x JavaScript,9,0,0.00390625,0.0234375,True
+C x Python,9,0,0.00390625,0.0234375,True
+Rust x JavaScript,9,1,0.0390625,0.1171875,False
+Rust x Python,9,0,0.00390625,0.0234375,True
+JavaScript x Python,9,1,0.0390625,0.1171875,False

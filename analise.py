@@ -43,6 +43,9 @@ ARQUIVOS = {"C": "C/C.csv", "Rust": "Rust/Rust.csv",
             "JavaScript": "JavaScript/JavaScript.csv", "Python": "Python/Python.csv"}
 COLUNAS = ["programa", "pkg_j", "core_j", "gpu_j", "dram_j", "tempo_ms"]  # ver RAPL/main.c
 ALPHA = 0.05
+SEED = 2026                 # semente da permutação do Friedman
+N_PERM = 100_000            # permutações dentro dos blocos
+PERIODO_RAPL_J = 2**32 * 2**-14   # contador de 32 bits, unidade 2^-14 J (= 262.144 J)
 
 ROOT = Path(__file__).resolve().parent
 DIR_BRUTOS = ROOT / "dados" / "brutos" / "Energy-Languages"
@@ -202,7 +205,8 @@ def exploratoria_tempo(df: pd.DataFrame) -> dict:
     rho = stats.spearmanr(cel["energia_j"], cel["tempo_ms"])
     pot = (cel["energia_j"] / (cel["tempo_ms"] / 1000)).groupby("linguagem").median()  # mediana, por linguagem, de (mediana de energia / mediana de tempo) de cada programa
     return {"teste": "Correlação de Spearman entre energia e tempo (exploratória)",
-            "n_celulas": int(len(cel)), "rho": float(rho.statistic), "p_valor": float(rho.pvalue),
+            "n_celulas": int(len(cel)), "rho": float(rho.statistic),
+            "nota": "valor descritivo: as 36 células se agrupam em 9 blocos, então o p-valor convencional não é relatado",
             "potencia_mediana_W_por_linguagem": pot.round(2).to_dict()}
 
 
@@ -241,6 +245,63 @@ def exploratoria_sensibilidade(df: pd.DataFrame) -> dict:
             "W_kendall": w_kendall(fr.statistic, *m.shape),
             "postos_medios": m.rank(axis=1).mean().round(3).to_dict(),
             "pares": pares[["par", "p_holm", "diferem", "razao_B_sobre_A_media_geom"]].to_dict(orient="records")}
+
+
+def friedman_permutacao(matriz: pd.DataFrame) -> dict:
+    """p-valor do Friedman por permutação dentro dos blocos (sob H0, as linguagens são intercambiáveis em cada programa)."""
+    postos = matriz.rank(axis=1).to_numpy()
+    n, k = postos.shape
+    def qui2(R):  # R: (..., n, k) postos
+        Rj = R.sum(axis=-2)
+        return 12 / (n * k * (k + 1)) * (Rj ** 2).sum(axis=-1) - 3 * n * (k + 1)
+    obs = float(qui2(postos))
+    rng = np.random.default_rng(SEED)
+    perm = rng.permuted(np.broadcast_to(postos, (N_PERM, n, k)), axis=2)
+    cont = int((qui2(perm) >= obs - 1e-12).sum())
+    return {"metodo": "permutação dos postos dentro de cada bloco", "n_permutacoes": N_PERM, "semente": SEED,
+            "qui2_observado": obs, "p_valor": (cont + 1) / (N_PERM + 1),
+            "formula_p": "(número de permutações com qui2 >= observado + 1) / (N + 1)"}
+
+
+def sensibilidade_sinais(matriz: pd.DataFrame) -> pd.DataFrame:
+    """E3: teste dos sinais por par (não supõe simetria das diferenças), com Holm."""
+    linhas = []
+    for a, b in combinations(LINGUAGENS, 2):
+        d = (matriz[a] - matriz[b]).to_numpy()
+        nz = d[d != 0]
+        t = stats.binomtest(int((nz > 0).sum()), int(nz.size), 0.5, alternative="two-sided")
+        linhas.append({"par": f"{a} x {b}", "n_sem_empate": int(nz.size), "a_gasta_mais": int((nz > 0).sum()),
+                       "p_original": float(t.pvalue)})
+    out = pd.DataFrame(linhas)
+    out["p_holm"] = holm(out["p_original"].tolist())
+    out["diferem"] = out["p_holm"] < ALPHA
+    return out
+
+
+def checagem_estouro(bruto: pd.DataFrame) -> dict:
+    """Leituras negativas = estouro do contador de 32 bits? Soma o período e compara com a célula."""
+    linhas = []
+    for _, r in bruto[(bruto["pkg_j"] < 0) | (bruto["core_j"] < 0)].iterrows():
+        cel = bruto[(bruto["programa"] == r["programa"]) & (bruto["linguagem"] == r["linguagem"])
+                    & (bruto["pkg_j"] > 0) & (bruto["core_j"] > 0)]
+        for c in ("pkg_j", "core_j"):
+            if r[c] < 0:
+                corr = r[c] + PERIODO_RAPL_J
+                linhas.append({"linguagem": r["linguagem"], "programa": r["programa"], "contador": c,
+                               "lido_J": float(r[c]), "corrigido_J": float(corr),
+                               "mediana_celula_J": float(cel[c].median()),
+                               "dif_pct": float(100 * (corr / cel[c].median() - 1))})
+    validas = bruto[bruto["pkg_j"] > 0]
+    return {"periodo_contador_J": PERIODO_RAPL_J, "leituras": linhas,
+            "max_energia_execucao_valida_J": float(validas["pkg_j"].max()),
+            "conclusao": "como nenhuma execução válida chega perto do período, cada execução estoura no máximo uma vez, "
+                         "e um estouro único sempre produz leitura negativa; as leituras positivas não são afetadas por estouro. "
+                         "Outros erros do medidor (bits reservados, aritmética) não podem ser descartados com estes dados."}
+
+
+def razoes_por_programa(matriz: pd.DataFrame) -> pd.DataFrame:
+    """Distribuição das razões individuais em relação a C (base dos ICs)."""
+    return pd.DataFrame({l: matriz[l] / matriz["C"] for l in LINGUAGENS if l != "C"})
 
 
 # ---------------------------------------------------------------------------
@@ -333,11 +394,11 @@ def pressupostos(matriz: pd.DataFrame, residuos: np.ndarray) -> dict:
     sw_res = stats.shapiro(residuos.ravel())
     dp_res = dict(zip(LINGUAGENS, residuos.std(axis=0, ddof=1)))
     razao = max(dp_res.values()) / min(dp_res.values())
-    return {"independencia": "garantida pelo desenho: cada execução é independente e cada programa é um bloco",
+    return {"independencia": "pressuposto (não demonstrado): blocos e execuções tratados como independentes; mesma máquina e mesma base",
             "shapiro_energia_bruta_p": sw_bruto,
             "normalidade_bruta_rejeitada_em": [l for l, pv in sw_bruto.items() if pv < ALPHA],
             "shapiro_residuos_anova_log": {"W": float(sw_res.statistic), "p_valor": float(sw_res.pvalue)},
-            "residuos_normais": bool(sw_res.pvalue >= ALPHA),
+            "normalidade_nao_rejeitada": bool(sw_res.pvalue >= ALPHA),
             "dp_residuos_por_linguagem": {l: float(v) for l, v in dp_res.items()},
             "razao_smax_smin": float(razao),
             "homocedasticidade_ok": bool(razao < 2)}
@@ -429,16 +490,17 @@ def relatorio(log, desc_cl, press, principal, anova, tab_anova, pares, e1) -> st
     L.append("## Passo 4: pressupostos e teste principal\n")
     L.append("| Pressuposto | Como verificar | Resultado |")
     L.append("|---|---|---|")
-    L.append(f"| Independência | Pelo desenho | {press['independencia']} |")
+    L.append(f"| Independência | Pressuposto | {press['independencia']} |")
     bruto = ", ".join(f"{l}: {fmt_p(p)}" for l, p in press["shapiro_energia_bruta_p"].items())
     L.append(f"| Normalidade da energia bruta | Shapiro-Wilk por linguagem | {bruto} |")
     sr = press["shapiro_residuos_anova_log"]
-    L.append(f"| Normalidade dos resíduos (ANOVA log) | Shapiro-Wilk nos 36 resíduos | W = {num(sr['W'], 3)}, {fmt_p(sr['p_valor'])}: {'normalidade não rejeitada' if press['residuos_normais'] else 'normalidade rejeitada'} |")
+    L.append(f"| Normalidade dos resíduos (ANOVA log) | Shapiro-Wilk nos 36 resíduos | W = {num(sr['W'], 3)}, {fmt_p(sr['p_valor'])}: {'normalidade não rejeitada' if press['normalidade_nao_rejeitada'] else 'normalidade rejeitada'} |")
     L.append(f"| Homocedasticidade (resíduos) | s_max < 2 × s_min | razão = {num(press['razao_smax_smin'])}: {'atendida' if press['homocedasticidade_ok'] else 'violada'} |")
     L.append("")
     L.append(f"**Teste principal (Friedman):** χ²({principal['gl']}) = {num(principal['qui2'])}, {fmt_p(principal['p_valor'])} ⇒ "
              f"{'rejeita-se H0' if principal['rejeita_H0'] else 'não se rejeita H0'}. W de Kendall = {num(principal['W_kendall'])} (concordância forte entre os programas). "
-             "Postos médios: " + "; ".join(f"{l} {num(v)}" for l, v in principal["postos_medios"].items()) + ".\n")
+             "Postos médios: " + "; ".join(f"{l} {num(v)}" for l, v in principal["postos_medios"].items()) + ". "
+             + (f"Por permutação dos postos dentro dos blocos (" + f"{N_PERM:,}".replace(",", ".") + f" permutações, semente {SEED}): " + f"p = {principal['p_permutacao']:.6f}".replace(".", ",") + " (confirma a aproximação qui-quadrado)." if "p_permutacao" in principal else "") + "\n")
     L.append("**Teste alternativo (ANOVA em blocos, log10):**\n")
     L.append("| Fonte | SQ | gl | QM | F | p |")
     L.append("|---|---|---|---|---|---|")
@@ -447,7 +509,7 @@ def relatorio(log, desc_cl, press, principal, anova, tab_anova, pares, e1) -> st
                  f"{'' if pd.isna(r['F']) else num(r['F'])} | {'' if pd.isna(r['p_valor']) else fmt_p(r['p_valor'])} |")
     L.append(f"\nF({anova['gl'][0]}; {anova['gl'][1]}) = {num(anova['F'])}, {fmt_p(anova['p_valor'])}; η² parcial = {num(anova['eta2_parcial'])}. "
              f"{'Os dois testes concordam.' if anova['rejeita_H0'] == principal['rejeita_H0'] else 'Os testes discordam; vale o principal (protocolo).'}"
-             f"{'' if press['homocedasticidade_ok'] and press['residuos_normais'] else ' Como a ANOVA tem pressuposto violado (' + ('homocedasticidade' if not press['homocedasticidade_ok'] else 'normalidade') + '), ela serve só como confirmação; a decisão vem do Friedman, que não depende desses pressupostos.'}\n")
+             f"{'' if press['homocedasticidade_ok'] and press['normalidade_nao_rejeitada'] else ' Como a ANOVA tem pressuposto violado (' + ('homocedasticidade' if not press['homocedasticidade_ok'] else 'normalidade') + '), ela serve só como confirmação; a decisão vem do Friedman, que não depende desses pressupostos.'}\n")
     L.append("## Passo 5: pós-teste (Wilcoxon pareado + Holm)\n")
     L.append("| Par (A × B) | p original | p Holm | Difere? | r bisserial | Razão B/A (média geom.) | IC 95% da razão |")
     L.append("|---|---|---|---|---|---|---|")
@@ -474,7 +536,9 @@ def relatorio(log, desc_cl, press, principal, anova, tab_anova, pares, e1) -> st
 # ---------------------------------------------------------------------------
 def main() -> None:
     baixar_base()
-    df, matriz, log = limpar(carregar())
+    global df_bruto_global
+    df_bruto_global = carregar()
+    df, matriz, log = limpar(df_bruto_global)
 
     desc = descritiva(df, matriz)
     desc.to_csv(DIR_RES / "tabela_descritiva.csv")
@@ -484,6 +548,9 @@ def main() -> None:
     principal = teste_principal(matriz)
     print("\nTeste principal:", json.dumps(principal, indent=2, ensure_ascii=False))
 
+    perm = friedman_permutacao(matriz)
+    print(f"\nFriedman por permutação: p = {perm['p_valor']:.6f} ({N_PERM} permutações, semente {SEED})")
+    principal["p_permutacao"] = perm["p_valor"]
     pares = pos_teste(matriz)
     pares.to_csv(DIR_RES / "pares_wilcoxon_holm.csv", index=False)
     print("\nPós-teste (Wilcoxon + Holm):\n", pares.round(4).to_string())
@@ -494,6 +561,12 @@ def main() -> None:
     validacao.to_csv(DIR_RES / "validacao_tabela3_artigo.csv", index=False)
     print("\nValidação contra a Tabela 3 de Pereira et al. (2017):\n", validacao.to_string(index=False))
     e2 = exploratoria_sensibilidade(df)
+    sinais = sensibilidade_sinais(matriz)
+    sinais.to_csv(DIR_RES / "sensibilidade_teste_sinais.csv", index=False)
+    print("\nE3 - teste dos sinais + Holm:\n", sinais.to_string(index=False))
+    estouro = checagem_estouro(df_bruto_global)
+    print("\nChecagem de estouro do RAPL:", json.dumps(estouro, indent=2, ensure_ascii=False))
+    razoes_por_programa(matriz).to_csv(DIR_RES / "razoes_por_programa.csv")
     print("\n", json.dumps(e2, indent=2, ensure_ascii=False, default=str))
 
     figura(matriz)
@@ -518,14 +591,18 @@ def main() -> None:
            "matriz_energia_J": matriz.to_dict(),
            "descritiva": desc.reset_index(names="linguagem").to_dict(orient="records"),
            "principal": principal,
+           "principal_permutacao": perm,
+           "checagem_estouro_rapl": estouro,
            "pos_teste": pares.to_dict(orient="records"),
            "teste_alternativo": anova,
            "pressupostos": press,
            "descritiva_classica": desc_cl.reset_index(names="linguagem").to_dict(orient="records"),
-           "exploratorias": [e1, e2],
+           "exploratorias": [e1, e2, {"teste": "E3: teste dos sinais + Holm (sensibilidade do pós-teste)",
+                                       "pares": sinais.to_dict(orient="records")}],
            "validacao_tabela3": {"max_dif_energia_pct": float(validacao["dif_energia_pct"].abs().max()),
                                  "max_dif_tempo_pct": float(validacao["dif_tempo_pct"].abs().max())},
-           "total_testes_realizados": 1 + 1 + len(pares) + 1 + 1 + len(e2["pares"])}
+           "total_testes_de_hipotese": 1 + 1 + len(pares) + 1 + len(e2["pares"]) + len(sinais),
+           "nota_testes": "E1 é descritiva (sem p); a permutação é outro cálculo do p do mesmo Friedman; 5 Shapiro-Wilk são diagnósticos"}
     (DIR_RES / "resultados.json").write_text(
         json.dumps(out, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     print("\nArquivos salvos em dados/limpos/, resultados/ e figuras/.")
