@@ -50,7 +50,7 @@ pip install -r requirements.txt        # ou requirements-lock.txt, com as versõ
 python analise.py
 ```
 
-Leva menos de um minuto. A única etapa aleatória é a permutação do Friedman, com semente fixa (2026), então os números saem sempre iguais. Versões usadas na execução publicada: Python 3.13.18, pandas 3.0.5, numpy 2.5.3, scipy 1.18.1, matplotlib 3.11.2 (`requirements-lock.txt`).
+Leva menos de um minuto. A única etapa aleatória é a permutação do Friedman, com semente fixa (2026), então os números saem sempre iguais. Versões usadas na execução publicada: Python 3.13.18, pandas 3.0.5, numpy 2.5.3, scipy 1.18.1, matplotlib 3.11.2 (`requirements-lock.txt`). A equipe também reexecutou o notebook em outro computador (VS Code, Python 3.11.5, pandas 3.1.1, numpy 2.4.6, scipy 1.17.1, matplotlib 3.11.2) e obteve os mesmos números.
 
 ## Resultados
 
